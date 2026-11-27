@@ -29,6 +29,10 @@ const T = {
   streetDone: ["✅ شەقامەکە ڕێک خرا: گڵۆپی سەر جادە، دار و ئۆتۆمبێل.", "✅ The street is ready: street lights, trees and cars.", "✅ جادە هاتە ڕێکخستن.", "✅ الشارع جاهز: إنارة وأشجار وسيارات."],
   goRoom: ["🚶 بچۆ ناو:", "🚶 Go into:", "🚶 هەرە ناڤ:", "🚶 ادخل إلى:"], outside: ["🌳 دەرەوە", "🌳 Outside", "🌳 دەرڤە", "🌳 الخارج"],
   bigView: ["⛶ گەورە", "⛶ Full view", "⛶ مەزن", "⛶ ملء الشاشة"], walkIn: ["🚶 بچۆ ناو ئەم ژوورە", "🚶 Walk into this room", "🚶 هەرە ناڤ ڤێ ژوورێ", "🚶 ادخل هذه الغرفة"],
+  drive: ["🚗 سوار بە و لێی بخوڕە", "🚗 Get in and drive", "🚗 سویار ببە و بهاژۆ", "🚗 اركب وقُد"],
+  driveHint: ["▲ بڕۆ · ▼ دواوە · ⟲ ⟳ بادانەوە", "▲ go · ▼ reverse · ⟲ ⟳ steer", "▲ هەرە · ▼ پاشڤە · ⟲ ⟳ زڤڕاندن", "▲ تقدّم · ▼ للخلف · ⟲ ⟳ توجيه"],
+  camIn: ["🪑 لە ناوەوە", "🪑 Driver's seat", "🪑 ژ ناڤدا", "🪑 مقعد السائق"], camOut: ["🎥 لە دواوە", "🎥 From behind", "🎥 ژ پشتڤە", "🎥 من الخلف"],
+  getOut: ["🚪 دابەزە", "🚪 Get out", "🚪 دابەزە", "🚪 انزل"], walkTap: ["👆 هەر شوێنێک دابگرە، دەچیتە ئەوێ", "👆 Tap any spot to walk there", "👆 هەر جهەکێ بکە، دێ چییە وێرێ", "👆 اضغط أي مكان لتمشي إليه"],
   help: ["❓ ڕێنمایی", "❓ Help", "❓ ڕێنمایی", "❓ مساعدة"],
   rbType: ["جۆری ژوور", "Room type", "جۆرێ ژوورێ", "نوع الغرفة"], depth: ["درێژی (م)", "Length (m)", "درێژی (م)", "الطول (م)"],
   rbDoor: ["دەرگا", "Door", "دەرگەه", "باب"], rbWin: ["پەنجەرە", "Windows", "پەنجەرە", "نوافذ"], rbAuto: ["دیوارەکان خۆی بیانکات", "Build the walls too", "دیوار ب خۆ چێ ببن", "يبني الجدران أيضاً"],
@@ -283,7 +287,9 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [propCat, setPropCat] = useState("tree");
   const [propQ, setPropQ] = useState("");
   const [placing, setPlacing] = useState(null); // { kind, line, a } tap the ground to put a catalog object there
-  const [big, setBig] = useState(false); // full view while walking // { x, z, w, d, ok } the room about to be built
+  const [big, setBig] = useState(false); // full view while walking
+  const [driving, setDriving] = useState(null); // the car you are driving
+  const [driveCam, setDriveCam] = useState("chase"); // { x, z, w, d, ok } the room about to be built
 
   const toastT = useRef(0);
   const say = (s) => { setToast(s); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(""), 4200); };
@@ -545,7 +551,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     const moved = drag.current && Math.hypot(ev.clientX - (down.current?.x || 0), ev.clientY - (down.current?.y || 0)) >= 8;
     if (drag.current) { const dd = drag.current; if (moved) { endDrag(); down.current = null; return; } drag.current = null; eng.current.controls.enabled = view === "3d"; eng.current.plan.enabled = view === "plan"; void dd; }
     const d = down.current; down.current = null;
-    if (!d || view === "walk") return;
+    if (!d || driving) return;
+    if (view === "walk") { if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8 && d.n === 1) eng.current.walkTo(ev.clientX, ev.clientY); return; }
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8 && d.n === 1) tap(ev.clientX, ev.clientY);
   };
   function wallByLength(dx, dz) {
@@ -689,6 +696,35 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     ops.push({ ...propOp("car_hatch", P.w * 0.6, P.d + 8.6, 180), color: CAR_COLORS[4] });
     commit(applyOps(modelRef.current, ops)); say(tx("streetDone"));
   }
+  function startDrive(id) {
+    if (!eng.current?.startDrive(id)) return;
+    setDriving(id); setDriveCam("chase"); setPanel(null); setSel(null);
+  }
+  function stopDrive() {
+    const r = eng.current?.stopDrive();
+    setDriving(null);
+    if (r) edit([{ op: "setItem", id: r.id, x: r.x, z: r.z, rot: r.rot }]);
+    eng.current?.setView(view);
+  }
+  const hold = (move, turn) => ({
+    onPointerDown: () => { const d = eng.current?.drive; if (d) { if (move !== null) d.move = move; if (turn !== null) d.turn = turn; } },
+    onPointerUp: () => { const d = eng.current?.drive; if (d) { if (move !== null) d.move = 0; if (turn !== null) d.turn = 0; } },
+    onPointerLeave: () => { const d = eng.current?.drive; if (d) { if (move !== null) d.move = 0; if (turn !== null) d.turn = 0; } },
+  });
+  // arrow keys drive the car / walk on a computer
+  useEffect(() => {
+    const keys = { ArrowUp: [1, null], ArrowDown: [-1, null], ArrowLeft: [null, 1], ArrowRight: [null, -1], w: [1, null], s: [-1, null], a: [null, 1], d: [null, -1] };
+    const set = (ev, on) => {
+      const k = keys[ev.key]; if (!k || /INPUT|TEXTAREA|SELECT/.test(ev.target?.tagName)) return;
+      const t = eng.current?.drive || (view === "walk" ? eng.current?.walk : null); if (!t) return;
+      ev.preventDefault();
+      if (k[0] !== null) t.move = on ? k[0] : 0;
+      if (k[1] !== null) t.turn = on ? k[1] : 0;
+    };
+    const dn = (e) => set(e, true), up = (e) => set(e, false);
+    window.addEventListener("keydown", dn); window.addEventListener("keyup", up);
+    return () => { window.removeEventListener("keydown", dn); window.removeEventListener("keyup", up); };
+  }, [view, driving]);
   function addProp(kind) {
     const p = where();
     const next = applyOps(modelRef.current, [{ op: "addProp", prop: kind, name: PROPS[kind].n[L] || PROPS[kind].n[0], color: kind.startsWith("car_") ? carCol : undefined, x: p.x, z: p.z }]);
@@ -762,7 +798,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   );
 
   return (
-    <div className={"s3d" + (big && view === "walk" ? " s3d-big" : "")} dir={EN ? "ltr" : "rtl"}>
+    <div className={"s3d" + ((big && view === "walk") || driving ? " s3d-big" : "")} dir={EN ? "ltr" : "rtl"}>
       <header className="s3d-top">
         <button className="s3d-btn" onClick={onBack} aria-label={tx("back")}>{EN ? "←" : "→"}</button>
         <div className="s3d-title"><b>{REAL ? tx("real") : tx("title")}</b><small>{tx("beta")}</small></div>
@@ -777,7 +813,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       <div className="s3d-stage">
         <canvas ref={canvasRef} className="s3d-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
           onPointerCancel={() => (down.current = null)} onContextMenu={(e) => e.preventDefault()} />
-        {view !== "walk" && tool !== "place" && <p className="s3d-hint">{tx("h_" + tool)}</p>}
+        {view !== "walk" && tool !== "place" && !driving && <p className="s3d-hint">{tx("h_" + tool)}</p>}
         {view !== "walk" && tool === "place" && placing && (
           <div className="s3d-placebar">
             <span>{PROPS[placing.kind].e} {tx(placing.line ? "placingLine" : "placing").replace("{n}", PROPS[placing.kind].n[L] || PROPS[placing.kind].n[0])}</span>
@@ -788,7 +824,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
             </div>
           </div>
         )}
-        {view === "walk" && (
+        {view === "walk" && !driving && (
           <>
           <div className="s3d-rooms">
               <button className="s3d-btn" onClick={() => setBig(!big)}>{big ? "✕" : tx("bigView")}</button>
@@ -797,13 +833,26 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
               {m.rooms.map((r) => <button key={r.id} className="s3d-btn" onClick={() => eng.current.walkInto(r.id)}>{RB_TYPES.find((t) => t[0] === r.type)?.[1] || "⬜"} {r.name}</button>)}</>}
           </div>
           <div className="s3d-walk">
-            {!big && <p className="s3d-hint static">{tx("h_walk")}</p>}
+            {!big && <p className="s3d-hint static">{tx("walkTap")} · {tx("h_walk")}</p>}
             {[["▲", 1, 0], ["▼", -1, 0], ["⟲", 0, 1], ["⟳", 0, -1]].map(([s, mv, tn]) => (
               <button key={s} className="s3d-btn big" onPointerDown={() => { eng.current.walk.move = mv; eng.current.walk.turn = tn; }}
                 onPointerUp={() => { eng.current.walk.move = 0; eng.current.walk.turn = 0; }} onPointerLeave={() => { eng.current.walk.move = 0; eng.current.walk.turn = 0; }}>{s}</button>
             ))}
           </div>
           </>
+        )}
+        {driving && (
+          <div className="s3d-drive">
+            <div className="s3d-rooms">
+              <button className="s3d-btn gold" onClick={stopDrive}>{tx("getOut")}</button>
+              <button className="s3d-btn" onClick={() => { const c = driveCam === "chase" ? "inside" : "chase"; setDriveCam(c); if (eng.current?.drive) { eng.current.drive.cam = c; eng.current.drive.drawn = false; } }}>{driveCam === "chase" ? tx("camIn") : tx("camOut")}</button>
+              <b>{tx("driveHint")}</b>
+            </div>
+            <div className="s3d-pedals">
+              <div className="s3d-row"><button className="s3d-btn big" {...hold(null, 1)}>⟲</button><button className="s3d-btn big" {...hold(null, -1)}>⟳</button></div>
+              <div className="s3d-col"><button className="s3d-btn big gold" {...hold(1, null)}>▲</button><button className="s3d-btn big" {...hold(-1, null)}>▼</button></div>
+            </div>
+          </div>
         )}
         {tool === "wall" && draft?.start && view !== "walk" && (
           <div className="s3d-vcb">
@@ -910,6 +959,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
             selItem ? (
               <div className="s3d-form">
                 <h4>{selItem.prop ? PROPS[selItem.prop]?.e : "🛋️"} {selItem.name}</h4>
+                {PROPS[selItem.prop]?.c === "car" && <button className="s3d-btn gold s3d-wide" onClick={() => startDrive(sel)}>{tx("drive")}</button>}
                 {selItem.pic && <p className="s3d-sub">{tx("picNote")}</p>}
                 {selItem.prop?.startsWith("car_") && <div className="s3d-sw big">{CAR_COLORS.map((c) => <button key={c} style={{ background: c }} className={(selItem.color || PROPS[selItem.prop].color) === c ? "on" : ""} onClick={() => edit([{ op: "setItem", id: sel, color: c }])} aria-label={c} />)}</div>}
                 <label>{tx("moveT")} <span className="s3d-row">
@@ -919,13 +969,14 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
                 <label>{tx("sizeL")} · {Math.round((selItem.s || 1) * 100)}% <span className="s3d-row">
                   <button className="s3d-btn" onClick={() => edit([{ op: "setItem", id: sel, s: Math.round((selItem.s || 1) * 0.9 * 100) / 100 }])}>−</button>
                   <button className="s3d-btn" onClick={() => edit([{ op: "setItem", id: sel, s: Math.round((selItem.s || 1) * 1.1 * 100) / 100 }])}>+</button></span></label>
+                <div className="s3d-chips">{[0.5, 0.75, 1, 1.5, 2, 3].map((v) => <button key={v} className={Math.abs((selItem.s || 1) - v) < 0.01 ? "on" : ""} onClick={() => edit([{ op: "setItem", id: sel, s: v }])}>{Math.round(v * 100)}%</button>)}</div>
                 {selItem.pic && <label>{tx("picH")} {num(Math.round((selItem.h || 1) * (selItem.s || 1) * 100) / 100, (v) => edit([{ op: "setItem", id: sel, s: Math.round((v / (selItem.h || 1)) * 100) / 100 }]))}</label>}
                 <label>{tx("lift")} <span className="s3d-row">
                   <button className="s3d-btn" onClick={() => edit([{ op: "setItem", id: sel, y: Math.max(0, Math.round(((selItem.y || 0) - 0.1) * 100) / 100) }])}>▼</button>
                   {num(selItem.y || 0, (v) => edit([{ op: "setItem", id: sel, y: v }]))}
                   <button className="s3d-btn" onClick={() => edit([{ op: "setItem", id: sel, y: Math.round(((selItem.y || 0) + 0.1) * 100) / 100 }])}>▲</button></span></label>
                 <div className="s3d-row">
-                  <button className="s3d-btn" onClick={() => { const n = applyOps(modelRef.current, [{ op: "addItem", ph: selItem.ph, name: selItem.name, x: selItem.x + 0.6, z: selItem.z + 0.6, rot: selItem.rot, s: selItem.s, y: selItem.y }]); commit(n); setSel(n.items[n.items.length - 1].id); }}>{tx("dup")}</button>
+                  <button className="s3d-btn" onClick={() => { const gap = selItem.prop ? (PROPS[selItem.prop]?.c === "car" ? 3 : 1.5) * (selItem.s || 1) : 0.6; const n = applyOps(modelRef.current, [selItem.prop ? { op: "addProp", prop: selItem.prop, name: selItem.name, color: selItem.color, x: selItem.x + gap, z: selItem.z, rot: selItem.rot, s: selItem.s, y: selItem.y } : selItem.pic ? { op: "addPic", pic: selItem.pic, name: selItem.name, x: selItem.x + gap, z: selItem.z, h: selItem.h } : { op: "addItem", ph: selItem.ph, name: selItem.name, x: selItem.x + 0.6, z: selItem.z + 0.6, rot: selItem.rot, s: selItem.s, y: selItem.y }]); commit(n); setSel(n.items[n.items.length - 1].id); }}>{tx("dup")}</button>
                   <button className="s3d-btn danger" onClick={() => { edit([{ op: "delete", id: sel }]); setSel(null); }}>{tx("del")}</button>
                 </div>
               </div>
