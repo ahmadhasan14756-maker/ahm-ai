@@ -2,7 +2,7 @@
 // AHM 3D Studio — draw a building in 2D/3D with the finger, or tell the AI in Kurdish what to change.
 // Preview for the owner only (the button shows only for the owner; the AI route checks it too).
 import { useEffect, useRef, useState } from "react";
-import { PROPS, CAR_COLORS } from "../lib/props3d";
+import { PROPS, PROP_CATS, findProps, CAR_COLORS } from "../lib/props3d";
 import { Studio3D, emptyModel, applyOps, addRoom, buildRoom, buildHouse, HOUSES, findSpot, roomFits, snapRoom, planToModel, boq, wallLen, uid, ROOM_TYPES, WALL_COLORS, DEFAULT_PRICES, MATERIALS } from "../lib/studio3d";
 
 const T = {
@@ -20,6 +20,15 @@ const T = {
   houseBig: ["ئەم خانووە ({w}×{d} م) لەسەر زەوییەکەت جێی نابێتەوە. زەوییەکە گەورەتر بکە یان خانوویەکی بچووکتر هەڵبژێرە.", "This house ({w}×{d} m) does not fit your plot. Make the plot bigger or pick a smaller house.", "ئەڤ خانیە ({w}×{d} م) ل سەر ئەردێ تە جه نابیت.", "هذا المنزل ({w}×{d} م) لا يتسع في أرضك."],
   houseReplace: ["ژوورەکانی ئێستا لادەبرێن و خانووە ئامادەکە دادەنرێت. بەردەوام بم؟", "Your current rooms will be replaced by the ready house. Continue?", "ژوورێن نوکە دێ هێنە لابرن. بەردەوام بم؟", "ستُستبدل غرفك الحالية بالمنزل الجاهز. متابعة؟"],
   houseDone: ["✅ خانووەکە دروست کرا — دەتوانیت هەر ژوورێک بگۆڕیت، بیسڕیتەوە یان ژووری تر زیاد بکەیت.", "✅ The house is built — change, delete or add any room.", "✅ خانی هاتە چێکرن — دشێی هەر ژوورەکێ بگوهۆڕی.", "✅ بُني المنزل — يمكنك تعديل أي غرفة أو حذفها أو إضافة غيرها."],
+  propQ: ["🔍 بگەڕێ: دار، ئۆتۆمبێل، گڵۆپ، گوڵ…", "🔍 Search: tree, car, lamp, flower…", "🔍 بگەڕە: دار، ترومبێل، گلۆپ…", "🔍 ابحث: شجرة، سيارة، مصباح…"],
+  noProp: ["لێرە نییە — لە Google بگەڕێ", "Not here — search Google", "ل ڤێرێ نینە — ل Google بگەڕە", "غير موجود — ابحث في Google"],
+  placing: ["👆 شوێنێک دابگرە بۆ دانانی {n} — دەتوانیت چەند دانەیەک دابنێیت", "👆 Tap where to put the {n} — you can place several", "👆 جهەکێ بکە بۆ دانانا {n}", "👆 اضغط حيث تريد وضع {n} — يمكنك وضع عدة"],
+  placingLine: ["📏 سەرەتا و کۆتایی ڕیزەکە دابگرە — {n} بە ڕیز دادەنرێن", "📏 Tap the start and end of the row — {n} are placed along it", "📏 دەستپێک و دووماهیا ڕیزێ بکە", "📏 اضغط بداية الصف ونهايته — تُوضع {n} على طوله"],
+  row: ["📏 ڕیز", "📏 Row", "📏 ڕیز", "📏 صف"], one: ["👆 یەک یەک", "👆 One by one", "👆 ئێک ئێک", "👆 واحداً واحداً"],
+  fillStreet: ["🛣️ شەقامەکە ڕێک بخە (گڵۆپ، دار، ئۆتۆمبێل)", "🛣️ Fill the street (lights, trees, cars)", "🛣️ جادێ ڕێک بێخە", "🛣️ جهّز الشارع (إنارة، أشجار، سيارات)"],
+  streetDone: ["✅ شەقامەکە ڕێک خرا: گڵۆپی سەر جادە، دار و ئۆتۆمبێل.", "✅ The street is ready: street lights, trees and cars.", "✅ جادە هاتە ڕێکخستن.", "✅ الشارع جاهز: إنارة وأشجار وسيارات."],
+  goRoom: ["🚶 بچۆ ناو:", "🚶 Go into:", "🚶 هەرە ناڤ:", "🚶 ادخل إلى:"], outside: ["🌳 دەرەوە", "🌳 Outside", "🌳 دەرڤە", "🌳 الخارج"],
+  bigView: ["⛶ گەورە", "⛶ Full view", "⛶ مەزن", "⛶ ملء الشاشة"], walkIn: ["🚶 بچۆ ناو ئەم ژوورە", "🚶 Walk into this room", "🚶 هەرە ناڤ ڤێ ژوورێ", "🚶 ادخل هذه الغرفة"],
   help: ["❓ ڕێنمایی", "❓ Help", "❓ ڕێنمایی", "❓ مساعدة"],
   rbType: ["جۆری ژوور", "Room type", "جۆرێ ژوورێ", "نوع الغرفة"], depth: ["درێژی (م)", "Length (m)", "درێژی (م)", "الطول (م)"],
   rbDoor: ["دەرگا", "Door", "دەرگەه", "باب"], rbWin: ["پەنجەرە", "Windows", "پەنجەرە", "نوافذ"], rbAuto: ["دیوارەکان خۆی بیانکات", "Build the walls too", "دیوار ب خۆ چێ ببن", "يبني الجدران أيضاً"],
@@ -270,7 +279,11 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [carCol, setCarCol] = useState(CAR_COLORS[0]);
   const [rb, setRb] = useState({ type: "bedroom", w: "4", d: "4", door: true, win: true, auto: true });
   const [ghost, setGhost] = useState(null);
-  const [help, setHelp] = useState(false); // { x, z, w, d, ok } the room about to be built
+  const [help, setHelp] = useState(false);
+  const [propCat, setPropCat] = useState("tree");
+  const [propQ, setPropQ] = useState("");
+  const [placing, setPlacing] = useState(null); // { kind, line, a } tap the ground to put a catalog object there
+  const [big, setBig] = useState(false); // full view while walking // { x, z, w, d, ok } the room about to be built
 
   const toastT = useRef(0);
   const say = (s) => { setToast(s); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(""), 4200); };
@@ -321,7 +334,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   useEffect(() => { eng.current?.setView(view); }, [view]);
   useEffect(() => { eng.current?.placeSun(hour); }, [hour]);
   useEffect(() => { const e = eng.current; if (!e) return; e.roof = roof; e.ceiling = ceil; e.build(); }, [roof, ceil]);
-  useEffect(() => { if (["paint", "lay", "pour", "garden", "room"].includes(tool)) setPanel(tool === "paint" ? "paint" : tool); if (tool !== "room") setGhost(null); }, [tool]);
+  useEffect(() => { if (["paint", "lay", "pour", "garden", "room"].includes(tool)) setPanel(tool === "paint" ? "paint" : tool); if (tool !== "room") setGhost(null); if (tool !== "place") { setPlacing(null); eng.current?.setPreview([]); } }, [tool]);
   // the room builder's preview box follows size changes
   const rbW = Math.min(30, Math.max(1, parseFloat(fa(rb.w)) || 0)), rbD = Math.min(30, Math.max(1, parseFloat(fa(rb.d)) || 0));
   useEffect(() => { setGhost((g) => (g ? place(g.x + g.w / 2, g.z + g.d / 2, false) : g)); }, [rbW, rbD]);
@@ -475,6 +488,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       return;
     }
     const raw = e.toFloor(cx, cy); if (!raw) return;
+    if (tool === "place" && placing) { placeAt(raw); return; }
     if (tool === "wall") {
       const p = e.snap(raw, draft?.start);
       if (!draft?.start) { setDraft({ start: p, first: p }); preview(p); } else addWallTo(p);
@@ -646,6 +660,35 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     if (REAL) setSetup(true);
   }
 
+  const NATURE = (k) => ["tree", "plant", "people"].includes(PROPS[k]?.c);
+  function propOp(kind, x, z, rot) {
+    const v = NATURE(kind);
+    return { op: "addProp", prop: kind, name: PROPS[kind].n[L] || PROPS[kind].n[0], color: kind.startsWith("car_") ? carCol : undefined, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100,
+      rot: rot ?? (v ? Math.round(Math.random() * 360) : 0), s: v && PROPS[kind].c !== "people" ? Math.round((0.85 + Math.random() * 0.3) * 100) / 100 : 1 };
+  }
+  function startPlacing(kind) { setPlacing({ kind, line: false, a: null }); setTool("place"); setPanel(null); setSel(null); }
+  function placeAt(raw) {
+    const k = placing.kind;
+    if (!placing.line) { commit(applyOps(modelRef.current, [propOp(k, raw.x, raw.z)])); return; }
+    if (!placing.a) { setPlacing({ ...placing, a: raw }); eng.current.setPreview([{ x: raw.x, z: raw.z }]); return; }
+    const a = placing.a, L2 = Math.hypot(raw.x - a.x, raw.z - a.z);
+    const gap = { tree: 6, plant: 1.2, car: 6, street: 15, yard: 3, people: 1.5 }[PROPS[k].c] || 4;
+    const n = Math.max(2, Math.round(L2 / gap) + 1), ang = (Math.atan2(raw.x - a.x, raw.z - a.z) * 180) / Math.PI - 90;
+    const ops = []; for (let i = 0; i < n; i++) { const t = n === 1 ? 0 : i / (n - 1); ops.push(propOp(k, a.x + (raw.x - a.x) * t, a.z + (raw.z - a.z) * t, PROPS[k].c === "tree" || PROPS[k].c === "plant" ? undefined : Math.round(ang))); }
+    commit(applyOps(modelRef.current, ops)); setPlacing({ ...placing, a: null }); eng.current.setPreview([]);
+  }
+  // street lights over the road, trees along the pavement and a few parked cars
+  function fillStreet() {
+    const P = modelRef.current.plot; if (!P) return;
+    const ops = [];
+    for (let x = -16; x <= P.w + 16; x += 16) ops.push(propOp("streetlamp", x, P.d + 1.8, 0));
+    let ti = 0; for (let x = -8; x <= P.w + 8; x += 8) ops.push(propOp(["tree", "olive", "cypress", "walnut"][ti++ % 4], x, P.d + 1.0));
+    ops.push(propOp("powerpole", P.w + 10, P.d + 1.9, 0), propOp("trash", P.w + 2, P.d + 1.4, 0));
+    const cars = ["car_sedan", "car_suv", "car_hatch", "car_pickup"];
+    [-10, P.w + 5].forEach((x, i) => ops.push({ ...propOp(cars[i % 4], x, P.d + 3.2, 0), color: CAR_COLORS[(i * 3 + 1) % CAR_COLORS.length] }));
+    ops.push({ ...propOp("car_hatch", P.w * 0.6, P.d + 8.6, 180), color: CAR_COLORS[4] });
+    commit(applyOps(modelRef.current, ops)); say(tx("streetDone"));
+  }
   function addProp(kind) {
     const p = where();
     const next = applyOps(modelRef.current, [{ op: "addProp", prop: kind, name: PROPS[kind].n[L] || PROPS[kind].n[0], color: kind.startsWith("car_") ? carCol : undefined, x: p.x, z: p.z }]);
@@ -719,7 +762,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   );
 
   return (
-    <div className="s3d" dir={EN ? "ltr" : "rtl"}>
+    <div className={"s3d" + (big && view === "walk" ? " s3d-big" : "")} dir={EN ? "ltr" : "rtl"}>
       <header className="s3d-top">
         <button className="s3d-btn" onClick={onBack} aria-label={tx("back")}>{EN ? "←" : "→"}</button>
         <div className="s3d-title"><b>{REAL ? tx("real") : tx("title")}</b><small>{tx("beta")}</small></div>
@@ -734,15 +777,33 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       <div className="s3d-stage">
         <canvas ref={canvasRef} className="s3d-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
           onPointerCancel={() => (down.current = null)} onContextMenu={(e) => e.preventDefault()} />
-        {view !== "walk" && <p className="s3d-hint">{tx("h_" + tool)}</p>}
+        {view !== "walk" && tool !== "place" && <p className="s3d-hint">{tx("h_" + tool)}</p>}
+        {view !== "walk" && tool === "place" && placing && (
+          <div className="s3d-placebar">
+            <span>{PROPS[placing.kind].e} {tx(placing.line ? "placingLine" : "placing").replace("{n}", PROPS[placing.kind].n[L] || PROPS[placing.kind].n[0])}</span>
+            <div className="s3d-row">
+              <button className="s3d-btn" onClick={() => { setPlacing({ ...placing, line: !placing.line, a: null }); eng.current.setPreview([]); }}>{placing.line ? tx("one") : tx("row")}</button>
+              <button className="s3d-btn" onClick={() => { setTool("select"); setPanel("items"); }}>🔄</button>
+              <button className="s3d-btn gold" onClick={() => setTool("select")}>{tx("done")}</button>
+            </div>
+          </div>
+        )}
         {view === "walk" && (
+          <>
+          <div className="s3d-rooms">
+              <button className="s3d-btn" onClick={() => setBig(!big)}>{big ? "✕" : tx("bigView")}</button>
+              {!big && <><b>{tx("goRoom")}</b>
+              <button className="s3d-btn" onClick={() => eng.current.walkOutside()}>{tx("outside")}</button>
+              {m.rooms.map((r) => <button key={r.id} className="s3d-btn" onClick={() => eng.current.walkInto(r.id)}>{RB_TYPES.find((t) => t[0] === r.type)?.[1] || "⬜"} {r.name}</button>)}</>}
+          </div>
           <div className="s3d-walk">
-            <p className="s3d-hint static">{tx("h_walk")}</p>
+            {!big && <p className="s3d-hint static">{tx("h_walk")}</p>}
             {[["▲", 1, 0], ["▼", -1, 0], ["⟲", 0, 1], ["⟳", 0, -1]].map(([s, mv, tn]) => (
               <button key={s} className="s3d-btn big" onPointerDown={() => { eng.current.walk.move = mv; eng.current.walk.turn = tn; }}
                 onPointerUp={() => { eng.current.walk.move = 0; eng.current.walk.turn = 0; }} onPointerLeave={() => { eng.current.walk.move = 0; eng.current.walk.turn = 0; }}>{s}</button>
             ))}
           </div>
+          </>
         )}
         {tool === "wall" && draft?.start && view !== "walk" && (
           <div className="s3d-vcb">
@@ -891,6 +952,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
             ) : selRoom ? (
               <div className="s3d-form">
                 <h4>⬜ {selRoom.w}×{selRoom.d} م · {Math.round(selRoom.w * selRoom.d * 10) / 10} م²</h4>
+                <button className="s3d-btn gold" onClick={() => { setView("walk"); setPanel(null); setTimeout(() => eng.current?.walkInto(sel), 60); }}>{tx("walkIn")}</button>
                 <label>{tx("name")} <input defaultValue={selRoom.name} key={sel} onBlur={(e) => edit([{ op: "setRoom", id: sel, name: e.target.value }])} /></label>
                 <label>{tx("type")} <select value={selRoom.type} onChange={(e) => edit([{ op: "setRoom", id: sel, type: e.target.value }])}>
                   {Object.keys(ROOM_TYPES).map((k) => <option key={k} value={k}>{TYPE_NAMES[k][L] || TYPE_NAMES[k][0]}</option>)}</select></label>
@@ -923,13 +985,17 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
               </div>
               {libTab === "props" ? (
                 <>
-                  <p className="s3d-sub">{tx("carColor")}</p>
-                  <div className="s3d-sw big">{CAR_COLORS.map((c) => <button key={c} style={{ background: c }} className={carCol === c ? "on" : ""} onClick={() => setCarCol(c)} aria-label={c} />)}</div>
+                  {propCat === "car" && !propQ && <><p className="s3d-sub">{tx("carColor")}</p>
+                  <div className="s3d-sw big">{CAR_COLORS.map((c) => <button key={c} style={{ background: c }} className={carCol === c ? "on" : ""} onClick={() => setCarCol(c)} aria-label={c} />)}</div></>}
+                  <input className="s3d-pq" value={propQ} onChange={(e) => setPropQ(e.target.value.slice(0, 40))} placeholder={tx("propQ")} enterKeyHint="search" />
+                  {!propQ && <div className="s3d-chips">{PROP_CATS.map(([k, e2, nm]) => <button key={k} className={propCat === k ? "on" : ""} onClick={() => setPropCat(k)}>{e2} {nm[L] || nm[0]}</button>)}</div>}
                   <div className="s3d-lib props">
-                    {Object.entries(PROPS).map(([k, v]) => (
-                      <button key={k} onClick={() => addProp(k)}><span className="s3d-emo" style={k.startsWith("car_") ? { background: carCol } : undefined}>{v.e}</span><small>{v.n[L] || v.n[0]}</small></button>
-                    ))}
+                    {(propQ ? findProps(propQ) : Object.keys(PROPS).filter((k) => PROPS[k].c === propCat)).map((k) => { const v = PROPS[k]; return (
+                      <button key={k} onClick={() => startPlacing(k)}><span className="s3d-emo" style={v.c === "car" ? { background: carCol } : undefined}>{v.e}</span><small>{v.n[L] || v.n[0]}</small></button>
+                    ); })}
                   </div>
+                  {propQ && !findProps(propQ).length && <button className="s3d-btn gold" onClick={() => { setLibTab("google"); setLibQ(propQ); searchGoogle(null, propQ); }}>🔍 {tx("noProp")}</button>}
+                  {m.plot && !propQ && propCat === "street" && <button className="s3d-btn gold s3d-wide" onClick={fillStreet}>{tx("fillStreet")}</button>}
                   <p className="cs-note">{tx("propsNote")}</p>
                 </>
               ) : libTab === "google" ? (

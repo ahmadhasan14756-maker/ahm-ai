@@ -2372,3 +2372,12 @@ button:hover > .tile3d { transform: perspective(240px) rotateX(0) translateY(-2p
 .s3d-help-card p { display: flex; gap: 10px; margin: 0 0 10px; font-size: 13.5px; line-height: 1.7; }
 .s3d-help-card p span { font-size: 18px; flex: none; }
 @media (max-width: 520px) { .s3d-help-b { padding: 6px 9px; } .s3d-help-b span { display: none; } }
+/* 3D studio — placing objects, walking into rooms */
+.s3d-placebar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); background: rgba(20,23,30,.92); color: #fff; border: 1px solid #e8b44a; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; z-index: 6; font-size: 13.5px; }
+.s3d-placebar .s3d-row { justify-content: flex-end; gap: 6px; }
+.s3d-pq { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #2c313b; background: #0f1116; color: #fff; font: inherit; margin-bottom: 8px; }
+.s3d-rooms { position: absolute; top: 8px; inset-inline: 8px; display: flex; gap: 6px; overflow-x: auto; align-items: center; z-index: 6; padding-bottom: 4px; scrollbar-width: none; }
+.s3d-rooms::-webkit-scrollbar { display: none; }
+.s3d-rooms b { color: #fff; font-size: 13px; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.s3d-rooms .s3d-btn { white-space: nowrap; flex: none; background: rgba(20,23,30,.85); }
+.s3d-big .s3d-top, .s3d-big .s3d-bar, .s3d-big .s3d-steps, .s3d-big .s3d-panel { display: none !important; }
