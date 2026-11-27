@@ -2360,3 +2360,15 @@ button:hover > .tile3d { transform: perspective(240px) rotateX(0) translateY(-2p
 .s3d-rbsize .s3d-in input { width: 72px; text-align: center; }
 .s3d-area { color: #e8b44a; font-size: 15px; padding-bottom: 8px; }
 .s3d-rbsize .s3d-in { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; font-size: 12px; }
+.s3d-houses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 8px; }
+.s3d-houses .s3d-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; }
+.s3d-houses .s3d-btn b { font-size: 16px; color: #e8b44a; }
+.s3d-houses .s3d-btn small { font-size: 11px; opacity: .8; }
+.s3d-empty .s3d-houses { width: 100%; }
+.s3d-help-b { margin-inline-start: auto; white-space: nowrap; }
+.s3d-help { position: absolute; inset: 0; background: rgba(8,10,14,.6); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 16px; }
+.s3d-help-card { position: relative; background: #171a21; color: #e9e9ea; border: 1px solid #2c313b; border-radius: 16px; padding: 18px 18px 10px; max-width: 520px; width: 100%; max-height: 86%; overflow: auto; }
+.s3d-help-card h4 { margin: 0 0 10px; font-size: 17px; }
+.s3d-help-card p { display: flex; gap: 10px; margin: 0 0 10px; font-size: 13.5px; line-height: 1.7; }
+.s3d-help-card p span { font-size: 18px; flex: none; }
+@media (max-width: 520px) { .s3d-help-b { padding: 6px 9px; } .s3d-help-b span { display: none; } }

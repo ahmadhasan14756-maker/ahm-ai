@@ -3,7 +3,7 @@
 // Preview for the owner only (the button shows only for the owner; the AI route checks it too).
 import { useEffect, useRef, useState } from "react";
 import { PROPS, CAR_COLORS } from "../lib/props3d";
-import { Studio3D, emptyModel, applyOps, addRoom, buildRoom, findSpot, roomFits, snapRoom, planToModel, boq, wallLen, uid, ROOM_TYPES, WALL_COLORS, DEFAULT_PRICES, MATERIALS } from "../lib/studio3d";
+import { Studio3D, emptyModel, applyOps, addRoom, buildRoom, buildHouse, HOUSES, findSpot, roomFits, snapRoom, planToModel, boq, wallLen, uid, ROOM_TYPES, WALL_COLORS, DEFAULT_PRICES, MATERIALS } from "../lib/studio3d";
 
 const T = {
   title: ["AHM 3D Studio", "AHM 3D Studio", "AHM 3D Studio", "AHM 3D Studio"],
@@ -15,6 +15,12 @@ const T = {
   ai: ["🤖 AI", "🤖 AI", "🤖 AI", "🤖 AI"], cost: ["💰 تێچوون", "💰 Cost", "💰 تێچوون", "💰 التكلفة"], file: ["📁 فایل", "📁 File", "📁 فایل", "📁 ملف"], props: ["⚙️ تایبەتمەندی", "⚙️ Properties", "⚙️ تایبەتمەندی", "⚙️ الخصائص"],
   h_wall: ["خاڵی یەکەم دابگرە، پاشان خاڵی دووەم. بۆ وەستان هەمان خاڵ دووبارە دابگرە یان «✓ تەواو».", "Tap the first point, then the next. Tap the same point again or «✓ Done» to stop.", "خالا ئێکێ بکە، پاشان خالا دووێ. بۆ ڕاوەستانێ هەمان خالێ دووبارە بکە یان «✓ تەمام».", "اضغط النقطة الأولى ثم التالية. اضغط النقطة نفسها مرة أخرى أو «✓ تم» للتوقف."],
   h_room: ["جۆر و قەبارەی ژوورەکە هەڵبژێرە، پاشان شوێنێکی بەتاڵ دابگرە.", "Pick the room type and size, then tap an empty spot.", "جۆر و قەبارێ ژوورێ هەلبژێرە، پاشان جهەکێ ڤالا بکە.", "اختر نوع الغرفة ومقاسها، ثم اضغط مكاناً فارغاً."],
+  houses: ["🏠 خانووی ئامادە — یەک کرتە، خۆی دروستی دەکات", "🏠 Ready houses — one tap, it builds itself", "🏠 خانیێن ئامادە — ئێک کرتە، ب خۆ چێ دبیت", "🏠 منازل جاهزة — بنقرة واحدة تُبنى وحدها"],
+  houseN: ["{b} ژووری نوستن", "{b} bedrooms", "{b} ژوورێن نڤستنێ", "{b} غرف نوم"],
+  houseBig: ["ئەم خانووە ({w}×{d} م) لەسەر زەوییەکەت جێی نابێتەوە. زەوییەکە گەورەتر بکە یان خانوویەکی بچووکتر هەڵبژێرە.", "This house ({w}×{d} m) does not fit your plot. Make the plot bigger or pick a smaller house.", "ئەڤ خانیە ({w}×{d} م) ل سەر ئەردێ تە جه نابیت.", "هذا المنزل ({w}×{d} م) لا يتسع في أرضك."],
+  houseReplace: ["ژوورەکانی ئێستا لادەبرێن و خانووە ئامادەکە دادەنرێت. بەردەوام بم؟", "Your current rooms will be replaced by the ready house. Continue?", "ژوورێن نوکە دێ هێنە لابرن. بەردەوام بم؟", "ستُستبدل غرفك الحالية بالمنزل الجاهز. متابعة؟"],
+  houseDone: ["✅ خانووەکە دروست کرا — دەتوانیت هەر ژوورێک بگۆڕیت، بیسڕیتەوە یان ژووری تر زیاد بکەیت.", "✅ The house is built — change, delete or add any room.", "✅ خانی هاتە چێکرن — دشێی هەر ژوورەکێ بگوهۆڕی.", "✅ بُني المنزل — يمكنك تعديل أي غرفة أو حذفها أو إضافة غيرها."],
+  help: ["❓ ڕێنمایی", "❓ Help", "❓ ڕێنمایی", "❓ مساعدة"],
   rbType: ["جۆری ژوور", "Room type", "جۆرێ ژوورێ", "نوع الغرفة"], depth: ["درێژی (م)", "Length (m)", "درێژی (م)", "الطول (م)"],
   rbDoor: ["دەرگا", "Door", "دەرگەه", "باب"], rbWin: ["پەنجەرە", "Windows", "پەنجەرە", "نوافذ"], rbAuto: ["دیوارەکان خۆی بیانکات", "Build the walls too", "دیوار ب خۆ چێ ببن", "يبني الجدران أيضاً"],
   rbFind: ["📍 خۆی شوێنی بەتاڵ بدۆزێتەوە", "📍 Find an empty spot for me", "📍 ب خۆ جهێ ڤالا ببینیت", "📍 ابحث لي عن مكان فارغ"],
@@ -162,6 +168,18 @@ const TYPE_NAMES = { living: ["هۆڵ", "Living", "هۆل", "الصالة"], gue
   bath: ["حەمام / ئاودەست", "Bath", "حەمام / ئاڤدەست", "حمام"], hall: ["ڕاڕەو", "Hall", "ڕێڕەو", "ممر"], stairs: ["پەیژە", "Stairs", "پەیژە", "درج"], garage: ["گەراج", "Garage", "گەراج", "كراج"], office: ["ئۆفیس", "Office", "ئۆفیس", "مكتب"], storage: ["کۆگا", "Storage", "کۆگەه", "مخزن"], balcony: ["باڵکۆن", "Balcony", "بالکۆن", "بلكونة"], other: ["تر", "Other", "دی", "أخرى"] };
 
 const KEY3D = "ahm3d:v1", PKEY = "ahm3d:prices";
+// the ❓ guide: [icon, ckb, en, kmr, ar]
+const HELP = [
+  ["🏠", "خانووی ئامادە: لە ئامرازی «ژوور» خانوویەکی ١٠٠، ١٥٠ یان ٢٠٠ مەتری هەڵبژێرە — هەموو ژوورەکان، دەرگا و پەنجەرەکان خۆکار دروست دەبن.", "Ready house: in the Room tool pick a 100, 150 or 200 m² house — every room, door and window is built for you.", "خانیێ ئامادە: د ئامرازێ «ژوور» دا خانیەکێ ١٠٠، ١٥٠ یان ٢٠٠ مەتری هەلبژێرە.", "منزل جاهز: من أداة «غرفة» اختر منزلاً 100 أو 150 أو 200 م² — تُبنى كل الغرف والأبواب والنوافذ تلقائياً."],
+  ["⬜", "ژوور: جۆر و قەبارە هەڵبژێرە ← شوێنێکی بەتاڵ دابگرە (سەوز = بەتاڵە) ← «لێرە دروستی بکە».", "Room: pick type and size → tap an empty spot (green = free) → “Build it here”.", "ژوور: جۆر و قەبارێ هەلبژێرە ← جهەکێ ڤالا بکە ← «ل ڤێرێ چێ بکە».", "غرفة: اختر النوع والمقاس ← اضغط مكاناً فارغاً (أخضر = فارغ) ← «ابنِها هنا»."],
+  ["👆", "دیاریکردن: لەسەر دیوار، دەرگا، پەنجەرە یان ژوور دابگرە بۆ گۆڕینی قەبارە، ڕەنگ یان سڕینەوە.", "Select: tap a wall, door, window or room to change its size or colour, or delete it.", "دیارکرن: ل سەر دیوار، دەرگەه یان ژوورێ بکە بۆ گوهۆڕینێ.", "تحديد: اضغط جداراً أو باباً أو نافذة أو غرفة لتغيير مقاسها أو لونها أو حذفها."],
+  ["🚪", "دەرگا و پەنجەرە: ئامرازەکە هەڵبژێرە و لەسەر دیوارێک دابگرە.", "Door & window: pick the tool and tap a wall.", "دەرگەه و پەنجەرە: ئامرازی هەلبژێرە و ل سەر دیوارەکێ بکە.", "باب ونافذة: اختر الأداة واضغط على جدار."],
+  ["🎨", "ڕەنگ و کەرەستە: ڕەنگی دیوار، کاشیی زەوی، بلۆک یان خشت.", "Paint & materials: wall colours, floor tiles, blocks or bricks.", "ڕەنگ و کەرەستە: ڕەنگێ دیواری، کاشیێ ئەردی.", "الدهان والمواد: ألوان الجدران وبلاط الأرض والبلوك والطابوق."],
+  ["🤖", "AI: بە کوردی بنووسە، بۆ نموونە «دیوارەکانی دەرەوە بکە ٣٠ سانتی».", "AI: type in your language, e.g. “make the outside walls 30 cm”.", "AI: ب کوردی بنڤیسە.", "AI: اكتب بلغتك، مثلاً «اجعل الجدران الخارجية 30 سم»."],
+  ["👀", "سەیرکردن: نەخشە (لە سەرەوە)، 3D (بە دوو پەنجە بیسوڕێنە و نزیکی بکەرەوە)، پیاسە (بە ناو خانووەکەدا بڕۆ).", "Views: Plan (from above), 3D (two fingers to turn and zoom), Walk (walk through the house).", "دیتن: نەخشە، 3D، پیاسە.", "العرض: مخطط (من الأعلى)، ثلاثي الأبعاد (إصبعان للتدوير والتكبير)، تجوّل (امشِ داخل المنزل)."],
+  ["💰", "تێچوو: خەمڵاندنی بلۆک، چیمەنتۆ، کۆنکرێت و کاشی — نرخەکان بگۆڕە بۆ نرخی ناوچەکەت.", "Cost: blocks, cement, concrete and tiles — change the prices to your local ones.", "مەسرەف: بلۆک، چیمەنتۆ، کۆنکرێت.", "التكلفة: البلوك والإسمنت والخرسانة والبلاط — غيّر الأسعار لأسعار منطقتك."],
+  ["💾", "پاشەکەوت: خۆکار پاشەکەوت دەبێت. لە «زیاتر» وێنەی 4K، فایلی 3D یان پرۆژەکەت دابگرە.", "Saving is automatic. In “More” download a 4K picture, a 3D file or your project.", "پاشەکەفت ب خۆ دبیت.", "الحفظ تلقائي. من «المزيد» نزّل صورة 4K أو ملف 3D أو مشروعك."],
+];
 // room builder: type → emoji and a usual size (metres)
 const RB_TYPES = [["living", "🛋️", 5, 6], ["bedroom", "🛏️", 4, 4], ["guest", "🪑", 4, 5], ["kitchen", "🍳", 3.5, 4], ["bath", "🚿", 2, 2.5], ["office", "💼", 3, 3.5], ["dining", "🍽️", 3.5, 4], ["hall", "🚶", 2, 4], ["stairs", "🪜", 2.5, 4], ["storage", "📦", 2, 2], ["garage", "🚗", 3.5, 6], ["other", "⬜", 4, 4]];
 const fa = (s) => String(s).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٫,]/g, ".");
@@ -251,7 +269,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [gardenK, setGardenK] = useState("grass");
   const [carCol, setCarCol] = useState(CAR_COLORS[0]);
   const [rb, setRb] = useState({ type: "bedroom", w: "4", d: "4", door: true, win: true, auto: true });
-  const [ghost, setGhost] = useState(null); // { x, z, w, d, ok } the room about to be built
+  const [ghost, setGhost] = useState(null);
+  const [help, setHelp] = useState(false); // { x, z, w, d, ok } the room about to be built
 
   const toastT = useRef(0);
   const say = (s) => { setToast(s); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(""), 4200); };
@@ -371,6 +390,29 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     setGhost({ ...r, ok: true });
   }
   function nudge(dx, dz) { setGhost((g) => { if (!g) return g; const r = { x: Math.round((g.x + dx) * 100) / 100, z: Math.round((g.z + dz) * 100) / 100, w: g.w, d: g.d }; return { ...r, ok: roomFits(modelRef.current, r) }; }); }
+  // a whole ready house, room by room, walls growing up
+  function makeHouse(size) {
+    const mm = modelRef.current;
+    if (mm.rooms.length && !confirm(tx("houseReplace"))) return;
+    const nameOf = (type, n) => (TYPE_NAMES[type]?.[L] || TYPE_NAMES[type]?.[0] || "") + (n > 1 ? " " + n : "");
+    const r = buildHouse(mm, size, nameOf);
+    if (!r) return;
+    if (r.tooBig) { say(tx("houseBig").replace("{w}", r.W).replace("{d}", r.D)); return; }
+    let next = r.model;
+    if (REAL) { next = unbuilt(next); if (rb.auto) next = { ...next, walls: next.walls.map((w) => ({ ...w, built: w.h })) }; }
+    commit(next); setGhost(null); setPanel(null); setTool("select");
+    setTimeout(() => { eng.current?.fit(); if (!REAL || rb.auto) eng.current?.animateBuild(REAL ? 6500 : 4000, r.fresh); }, 60);
+    setTimeout(() => say(tx("houseDone")), REAL ? 6800 : 4300);
+  }
+  const houseBtns = (cls = "") => (
+    <div className={"s3d-houses " + cls}>
+      {Object.keys(HOUSES).map((n) => (
+        <button key={n} className="s3d-btn" onClick={() => makeHouse(+n)}>
+          <b>{n} م²</b><small>{tx("houseN").replace("{b}", HOUSES[n].rooms.filter((x) => x[0] === "bedroom").length)}</small>
+        </button>))}
+    </div>
+  );
+
   function buildHere() {
     const g = ghost; if (!g?.ok) return;
     const n = modelRef.current.rooms.filter((r) => r.type === rb.type).length + 1;
@@ -681,6 +723,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       <header className="s3d-top">
         <button className="s3d-btn" onClick={onBack} aria-label={tx("back")}>{EN ? "←" : "→"}</button>
         <div className="s3d-title"><b>{REAL ? tx("real") : tx("title")}</b><small>{tx("beta")}</small></div>
+        <button className="s3d-btn s3d-help-b" onClick={() => setHelp(true)} aria-label={tx("help")}>❓<span>{tx("help").replace("❓", "")}</span></button>
         <div className="s3d-seg" role="tablist">
           {[["plan", "vplan"], ["3d", "v3d"], ["walk", "vwalk"]].map(([v, k]) => (
             <button key={v} role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>{tx(k)}</button>
@@ -767,6 +810,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
         {isEmpty && !busy && !setup && !m.plot && (
           <div className="s3d-empty">
             <b>{tx("empty1")}</b><p>{tx("empty2")}</p>
+            <p className="s3d-sub">{tx("houses")}</p>{houseBtns("wide")}
             <button className="s3d-btn gold s3d-wide s3d-real" onClick={() => setSetup(true)}>{tx("real")}<small>{tx("realSub")}</small></button>
             <div className="s3d-row">
               <button className="s3d-btn gold" onClick={() => { commit(sampleHouse()); setTimeout(() => eng.current?.fit(), 50); }}>{tx("sample")}</button>
@@ -787,6 +831,15 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
           </div>
         )}
         {toast && <div className="s3d-toast" role="status">{toast}</div>}
+        {help && (
+          <div className="s3d-help" onClick={() => setHelp(false)}>
+            <div className="s3d-help-card" onClick={(e) => e.stopPropagation()}>
+              <button className="s3d-x" onClick={() => setHelp(false)} aria-label="close">✕</button>
+              <h4>{tx("help")}</h4>
+              {HELP.map((h) => <p key={h[0]}><span>{h[0]}</span>{h[1 + L] || h[1]}</p>)}
+            </div>
+          </div>
+        )}
       </div>
 
       {panel && (
@@ -945,6 +998,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
           )}
           {panel === "room" && (
             <div className="s3d-form s3d-rb">
+              {!ghost && <><p className="s3d-sub">{tx("houses")}</p>{houseBtns()}<p className="s3d-sub">{tx("rbType")}</p></>}
               <div className="s3d-chips">{RB_TYPES.map(([k, e2, w2, d2]) => (
                 <button key={k} className={rb.type === k ? "on" : ""} onClick={() => setRb({ ...rb, type: k, w: String(w2), d: String(d2) })}>{e2} {TYPE_NAMES[k]?.[L] || TYPE_NAMES[k]?.[0]}</button>))}</div>
               <div className="s3d-row start s3d-rbsize">

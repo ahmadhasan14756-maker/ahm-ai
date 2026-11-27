@@ -17,7 +17,7 @@ import { sendPush } from "../../../lib/push";
 import { extraWrite, extraCount } from "../../../lib/extraAI";
 import { mathForScreen } from "../../../lib/mathfmt";
 import { fixKurdishLetters, fixDialectWords, KURDISH_STYLE, BADINI_STYLE } from "../../../lib/kurdish";
-import { hasWebSearch, webSearch, searchBlock, rankResults } from "../../../lib/webSearch";
+import { hasWebSearch, webSearch, readPages, searchBlock, rankResults } from "../../../lib/webSearch";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 // Big projects take more than a minute to write: allow up to 5 minutes (the answer keeps streaming the whole time).
@@ -479,16 +479,25 @@ async function* answer(models, contents, baseConfig, useSearch, refusal = REFUSA
     while (level < THINKING.length) {
       const config = { ...baseConfig, ...(safetyRetry ? { safetySettings: GEMINI_SAFETY_RELAXED } : {}) };
       if (dropSafety) delete config.safetySettings; // this model refused our filter settings: use Google's defaults
+      delete config.firstMs; // ours, not Google's
       if (THINKING[level]) config.thinkingConfig = THINKING[level];
       if (search) config.tools = [{ googleSearch: {} }];
+      // SPEED: a request that hangs (busy key / slow model) is dropped after a few seconds and the next model
+      // answers, so the user never waits on a stuck connection.
+      const ac = new AbortController();
+      config.abortSignal = ac.signal;
+      const firstMs = baseConfig.firstMs || 15000;
+      const within = (p, ms) => new Promise((res, rej) => { const t = setTimeout(() => { ac.abort(); rej(new Error("stall")); }, ms); p.then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); }); });
       try {
         const t0 = Date.now();
         ai = gemini(model);
-        const stream = await ai.models.generateContentStream({ model, contents, config });
+        const stream = await within(ai.models.generateContentStream({ model, contents, config }), firstMs);
         thinkingOk.set(model + ":" + start, level);
         const sources = new Map();
         let stopped = false;
-        for await (const chunk of stream) {
+        const it = stream[Symbol.asyncIterator]();
+        const chunks = { [Symbol.asyncIterator]: () => ({ next: () => within(it.next(), sentAny ? 45000 : Math.max(3000, firstMs - (Date.now() - t0))) }) };
+        for await (const chunk of chunks) {
           if (isSafetyStop(chunk)) { stopped = true; lastWhy = model + " stop: " + (chunk?.promptFeedback?.blockReason || chunk?.candidates?.[0]?.finishReason); }
           const text = chunk.text;
           if (text) { if (!sentAny) console.log("first words", model, level, Date.now() - t0, "ms"); sentAny = true; yield text; }
@@ -510,6 +519,7 @@ async function* answer(models, contents, baseConfig, useSearch, refusal = REFUSA
         if (!dropSafety && /400|INVALID_ARGUMENT/i.test(errCode(e)) && /safety|harm_?category|threshold/i.test(errText(e))) { dropSafety = true; continue; }
         if (/PROHIBITED_CONTENT|BLOCKLIST|blocked.*safety|SAFETY.*block|finishReason.*SAFETY/i.test(errText(e))) { lastWhy = model + " error: " + errText(e); if (yield* refuseOrRetry()) return; break; }
         if (sentAny) { yield isRateLimit(e) ? "\n\n\u0000ERR:busy" : "\n\n\u0000ERR:ai"; return; }
+        if (e?.message === "stall") break; // hung before the first words: go straight to the next model
         // Only a real "this model can't ground" error (400 / invalid) disables Google search for the model. A rate
         // limit is temporary, so we do NOT kill search for it (that used to leave search off on the whole warm
         // instance after one busy moment) — we fall through and retry on another key with search still on.
@@ -637,7 +647,7 @@ export async function POST(req) {
     const searchQ = !build && !file && !construct && !trivialMsg && !creativeOrCalc && (isTimeSensitive(lastText) || maybeQuestion);
     const preferred = proUser
       ? (deep ? [serverEnv("GEMINI_MODEL_PRO"), serverEnv("GEMINI_MODEL")] : [serverEnv("GEMINI_MODEL_FAST") || "gemini-3.8-flash"])
-      : searchQ && isTimeSensitive(lastText)
+      : searchQ
         // Fast-changing questions lead with the fullest flash model (best at weighing several dated sources);
         // everyday questions keep the quick light model below, so they stay fast.
         ? [serverEnv("GEMINI_MODEL_SEARCH") || "gemini-3.8-flash", serverEnv("GEMINI_MODEL_VOICE") || "gemini-3.6-flash", serverEnv("GEMINI_MODEL_FREE") || "gemini-3.5-flash-lite"]
@@ -669,7 +679,11 @@ export async function POST(req) {
         // SPEED: start searching the raw question right away, in parallel with the English rewrite below, so a slow
         // rewrite never holds the answer up — the rewritten queries are then searched and merged on top.
         const t0 = Date.now();
-        const rawP = webSearch(rawQuery, { max: 4, timeoutMs: 3000, fresh }).catch(() => []);
+        // DEPTH: as soon as the first search comes back, its top pages are opened and read (in parallel with the
+        // other searches), so the answer rests on the full articles, not only Google's two-line snippets.
+        let pagesP = Promise.resolve([]), reading = false;
+        const readFirst = (list) => { if (!reading && Array.isArray(list) && list.some((r) => r.url && !r.live)) { reading = true; pagesP = readPages(rankResults(list, 10), lastText + " " + queries.join(" "), { max: 3, timeoutMs: 1800 }).catch(() => []); } return list; };
+        const rawP = webSearch(rawQuery, { max: 4, timeoutMs: 3000, fresh }).then(readFirst).catch(() => []);
         // SPEED: jsonCall has no overall time limit of its own — when keys are busy it walks every model/key and can
         // even fall back to other services for up to a minute. So the rewrite gets a HARD 2.5 s cap: if it isn't
         // back by then we simply go on with the raw search that is already running.
@@ -687,10 +701,11 @@ export async function POST(req) {
         // SPEED: each search gets only the time left (the whole step stays under ~3.6 s); whatever came back is used.
         const left = Math.max(900, 3600 - (Date.now() - t0));
         const lists = needWeb ? await Promise.all([
-          ...queries.map((qq) => capped(webSearch(qq, { max: 4, timeoutMs: 2500, fresh }), left, [])),
+          ...queries.map((qq) => capped(webSearch(qq, { max: 4, timeoutMs: 2500, fresh }).then(readFirst), left, [])),
           capped(rawP, left, []),
         ]) : [];
-        const results = rankResults(lists.flat(), queries.length > 2 ? 16 : 10);
+        const pages = await capped(pagesP, Math.max(250, 4400 - (Date.now() - t0)), []);
+        const results = rankResults([...lists.flat(), ...pages], queries.length > 2 ? 18 : 12);
         searchBlockText = results.length ? searchBlock(results, today) : "";
         const query = needWeb ? [...queries, rawQuery].join(" | ") : "(no web needed)";
         // Owner-only diagnostic, hidden by default: set SEARCH_DEBUG=1 in Vercel to show the query and top results
@@ -743,6 +758,7 @@ VOICE CONVERSATION MODE (most important rules)
     const baseConfig = {
       systemInstruction: SYSTEM_PROMPT(lang, voiceKind) + (file ? FILE_PROMPT : "") + (build ? (planOnly ? KIND_PROMPT[buildKind] + PLAN_PROMPT(buildKind, blueprintText(matchBlueprints(messages.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ")), buildKind)) + (cloudDb ? "\nThe project will have a cloud database: data is saved online and shared by every device — mention it in the plan in one short line." : "") : BUILD_PROMPT + KIND_PROMPT[buildKind] + (cloudDb ? CLOUD_PROMPT : "")) : "") + (construct ? CONSTRUCT_PROMPT : "") + TUTOR_PROMPT + NOTE_PROMPT + VOICE_PROMPT,
       maxOutputTokens: (file || build) && !planOnly ? 32768 : construct ? 16384 : 8192,
+      firstMs: file || build || construct ? 40000 : voiceKind ? 18000 : 15000, // how long to wait for the first words before trying the next model
       safetySettings: GEMINI_SAFETY,
     };
     // Web search costs money on Google's side: switch it on in Vercel with ENABLE_SEARCH=1 (Pro users only).
