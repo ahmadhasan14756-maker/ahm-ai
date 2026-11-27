@@ -75,7 +75,7 @@ export async function POST(req) {
       const topic = String(body.topic || "").slice(0, 3000), text = String(body.text || "").slice(0, 60000);
       const pdf = typeof body.pdf === "string" && body.pdf.length < 4_500_000 && B64.test(body.pdf) ? body.pdf : null;
       // photos of pages / notes / a whiteboard (up to 8 JPEGs, all together under the 4.5 MB request limit)
-      const images = Array.isArray(body.images) ? body.images.filter((x) => typeof x === "string" && x.length < 1_600_000 && B64.test(x)).slice(0, 8) : [];
+      const images = Array.isArray(body.images) ? body.images.filter((x) => typeof x === "string" && x.length < 1_600_000 && B64.test(x)).slice(0, 30) : [];
       if (images.reduce((a, x) => a + x.length, 0) > 4_300_000) return err("too_big");
       const exact = body.exact === true; // keep the user's own words, only lay them out as slides
       if (!topic.trim() && !text.trim() && !pdf && !images.length) return err("empty");

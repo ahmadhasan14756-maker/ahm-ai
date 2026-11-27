@@ -524,10 +524,24 @@ function drawScaled(img, max, quality) {
   return c.toDataURL("image/jpeg", quality);
 }
 // Shrinks a photo on the phone before sending: fast to upload, still sharp enough to read text.
+const MAX_IMAGES = 40;
 async function prepareImage(file) {
   const img = await loadImage(file);
   const full = drawScaled(img, 1600, 0.85);
-  return { mimeType: "image/jpeg", data: full.split(",")[1], thumb: drawScaled(img, 240, 0.7) };
+  return { mimeType: "image/jpeg", data: full.split(",")[1], thumb: drawScaled(img, 240, 0.7), img };
+}
+// many photos in one message: each is made smaller so all of them fit in one request (~3.6 MB)
+function fitImages(list) {
+  const pics = list.filter((x) => x.img && x.mimeType === "image/jpeg");
+  const total = () => list.reduce((n, x) => n + (x.data?.length || 0), 0);
+  if (total() <= 3_600_000 || !pics.length) return list;
+  const steps = [[1280, 0.8], [1024, 0.75], [880, 0.7], [760, 0.66], [640, 0.62], [540, 0.58], [460, 0.55]];
+  let out = list;
+  for (const [px, q] of steps) {
+    out = list.map((x) => (x.img && x.mimeType === "image/jpeg" ? { ...x, data: drawScaled(x.img, px, q).split(",")[1] } : x));
+    if (out.reduce((n, x) => n + (x.data?.length || 0), 0) <= 3_600_000) break;
+  }
+  return out;
 }
 
 /* ---------------- Generated images ---------------- */
@@ -2540,12 +2554,12 @@ function Main({ session }) {
   }
 
   async function addImages(list) {
-    const room = 4 - images.length;
+    const room = MAX_IMAGES - images.length;
     if (list.length > room) alert(t("tooManyImages"));
     for (const f of list.slice(0, Math.max(0, room))) {
       try {
         const im = await prepareImage(f);
-        setImages((cur) => (cur.length < 4 ? [...cur, im] : cur));
+        setImages((cur) => (cur.length < MAX_IMAGES ? [...cur, im] : cur));
       } catch {
         alert(t("imageFail"));
       }
@@ -2681,7 +2695,7 @@ function Main({ session }) {
       if (target !== "build" && target !== "construct") target = "chat";
       setDraft((d) => ({ ...d, mode: target }));
     }
-    const sentImages = [...images, ...extra]; // photos, PDFs and voice work in every section
+    const sentImages = fitImages([...images, ...extra]); // photos, PDFs and voice work in every section
     const isVoice = extra.some((x) => x.voice);
     const photoCount = sentImages.filter((im) => !im.voice && !im.docName).length;
     const text = (preset ?? input).trim() || (file ? t("fixFile") : sentImages.some((im) => im.docName) && !photoCount ? t("readDoc") : sentImages.length ? t("describeImage") : "");
@@ -3523,10 +3537,10 @@ function Main({ session }) {
                   <button className="attach gallery zip-btn" aria-label={t("zipImport")} title={t("zipImport")} disabled={busy || zipBusy}
                     onClick={() => zipInput.current?.click()}>{zipBusy ? <span className="mini-spin" /> : "📦"}</button>
                 )}
-                <button className="attach gallery" aria-label={t("gallery")} title={t("gallery")} disabled={busy || images.length >= 4}
+                <button className="attach gallery" aria-label={t("gallery")} title={t("gallery")} disabled={busy || images.length >= MAX_IMAGES}
                   onClick={() => fileInput.current?.click()}><Svg d={Icon.image} size={19} /></button>
                 {chatLike && (
-                  <button className="attach gallery" aria-label={t("attachFile")} title={t("attachFile")} disabled={busy || !!file || images.length >= 4}
+                  <button className="attach gallery" aria-label={t("attachFile")} title={t("attachFile")} disabled={busy || !!file || images.length >= MAX_IMAGES}
                     onClick={() => docInput.current?.click()}><Svg d={Icon.clip} size={19} /></button>
                 )}
                 <textarea ref={ta} rows={1} value={input} aria-label={t("placeholder")}

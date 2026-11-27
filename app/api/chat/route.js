@@ -597,7 +597,7 @@ export async function POST(req) {
     const attachments = (Array.isArray(body.images) ? body.images : [])
       .filter((a) => a && ATTACH_TYPES.test(a.mimeType) && typeof a.data === "string")
       .filter((a) => (total += a.data.length) < MAX_ATTACH_CHARS)
-      .slice(0, 6);
+      .slice(0, 44); // up to 40 photos (+ a PDF / voice note)
 
     // ---- usage limits ----
     const profile = await getProfile(user);
