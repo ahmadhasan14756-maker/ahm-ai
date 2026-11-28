@@ -1,4 +1,5 @@
 "use client";
+import { docShot, b64text, bookParts } from "../lib/chatParts";
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -524,7 +525,8 @@ function drawScaled(img, max, quality) {
   return c.toDataURL("image/jpeg", quality);
 }
 // Shrinks a photo on the phone before sending: fast to upload, still sharp enough to read text.
-const MAX_IMAGES = 40;
+const MAX_IMAGES = 300; // more than 10 are explained in parts of 8
+const BATCH_PHOTOS = 8;
 async function prepareImage(file) {
   const img = await loadImage(file);
   const full = drawScaled(img, 1600, 0.85);
@@ -2610,10 +2612,21 @@ function Main({ session }) {
     if (!all.length) return;
     const pdfs = all.filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
     for (const f of pdfs) {
-      if (f.size > 3_000_000) { alert(t("pdfBig")); continue; }
-      const r = new FileReader();
-      r.onload = () => setImages((cur) => (cur.length < 4 ? [...cur, { mimeType: "application/pdf", data: String(r.result).split(",")[1], docName: f.name }] : cur));
-      r.readAsDataURL(f);
+      // any size (up to 150 MB / 600+ pages): long or big PDFs are read here on the phone and explained part by part
+      const tag = "r" + Math.random().toString(36).slice(2);
+      setImages((cur) => [...cur, { mimeType: "x-reading", docName: f.name + " …", tag }]); // shows at once; replaced when read
+      const drop = () => setImages((cur) => cur.filter((x) => x.tag !== tag));
+      (async () => {
+        try {
+          const { readSource } = await import("../lib/deck");
+          const src = await readSource(f);
+          drop();
+          if (src.book || src.scan) setImages((cur) => [...cur.filter((x) => x.mimeType !== "x-book"), { mimeType: "x-book", docName: f.name, src, file: f }]);
+          else if (src.text) setImages((cur) => [...cur, { mimeType: "text/plain", data: b64text(src.text), docName: f.name, file: f }]);
+          else if (src.images) setImages((cur) => [...cur, ...src.images.map((d) => ({ mimeType: "image/jpeg", data: d, docName: f.name }))]);
+          else if (src.pdf) setImages((cur) => [...cur, { mimeType: "application/pdf", data: src.pdf, docName: f.name, file: f }]);
+        } catch (er) { drop(); alert(er?.message === "too_big" ? t("pdfBig") : t("imageFail")); }
+      })();
     }
     const office = all.filter((f) => /\.(docx|pptx|xlsx)$/i.test(f.name));
     if (office.length) { toSlides(office.slice(0, 1)); return; }
@@ -2695,10 +2708,15 @@ function Main({ session }) {
       if (target !== "build" && target !== "construct") target = "chat";
       setDraft((d) => ({ ...d, mode: target }));
     }
-    const sentImages = fitImages([...images, ...extra]); // photos, PDFs and voice work in every section
+    if (images.some((im) => im.mimeType === "x-reading")) return; // a PDF is still being read
+    const rawAtt = [...images, ...extra];
+    const photoList = rawAtt.filter((im) => !im.voice && !im.docName && /^image\//.test(im.mimeType || ""));
+    const bookAtt = rawAtt.find((im) => im.mimeType === "x-book");
+    const batching = target !== "build" && target !== "studio" && (photoList.length > 10 || !!bookAtt);
+    const sentImages = batching ? rawAtt.filter((im) => im.mimeType !== "x-book") : fitImages(rawAtt.filter((im) => im.mimeType !== "x-book")); // photos, PDFs and voice work in every section
     const isVoice = extra.some((x) => x.voice);
     const photoCount = sentImages.filter((im) => !im.voice && !im.docName).length;
-    const text = (preset ?? input).trim() || (file ? t("fixFile") : sentImages.some((im) => im.docName) && !photoCount ? t("readDoc") : sentImages.length ? t("describeImage") : "");
+    const text = (preset ?? input).trim() || (file ? t("fixFile") : rawAtt.some((im) => im.docName) && !photoCount ? t("readDoc") : sentImages.length ? t("describeImage") : "");
     if (!text || busy) return;
     if (!opts.auto && !opts.cont) autoFixes.current = 0;
     const id = active.id;
@@ -2709,7 +2727,7 @@ function Main({ session }) {
     const photos = sentImages.filter((im) => !im.voice && !im.docName && /^image\//.test(im.mimeType || ""));
     if (m === "build" && photos.length) designRef.current[id] = photos.slice(0, 3);
     const designPics = m === "build" && !photos.length && !Object.keys(base).length && !opts.auto ? designRef.current[id] || [] : [];
-    const next = [...(baseMessages || messages), { role: "user", content: text, voice: isVoice || undefined, fileName: sentFile?.name, thumbs: sentImages.filter((im) => im.thumb).map((im) => im.thumb), docs: sentImages.filter((im) => im.docName).map((im) => im.docName) }];
+    const next = [...(baseMessages || messages), { role: "user", content: text, voice: isVoice || undefined, fileName: sentFile?.name, thumbs: sentImages.filter((im) => im.thumb).map((im) => im.thumb).slice(0, 12), docs: rawAtt.filter((im) => im.docName).map((im) => im.docName) }];
     // Website / app / system, and "plan first": a new project gets a plan to approve before anything is built.
     const kindNow = active.buildKind || guessKind(text);
     const planOnly = m === "build" && !Object.keys(base).length && !active.planned && !opts.fromPlan;
@@ -2743,7 +2761,9 @@ function Main({ session }) {
     if (m === "studio") return runStudio({ ctrl, next, put, sentImages, isVoice, text, typed: (preset ?? input).trim(), history: baseMessages || messages, jobId, pending, chatId: id });
     let keepPending = false;
     let acc = "";
-    const ERR = /\u0000ERR:(busy|ai)\s*$/;
+    const ERR = /\u0000ERR:(busy|ai|imgsafe)\s*$/;
+    // parts (many photos / a long PDF): the images and note for the part being sent, and the answer so far
+    let curImages = null, curNote = "", prefix = "", docMode = false, batchTk = null, batchInfo = null;
     // Voice message: the answer starts with ⟦what was said⟧ — that text goes into the user's bubble.
     const HEARD = /^\s*⟦([^⟧]*)⟧[ \t]*\n?/;
     const split = (txt) => {
@@ -2757,7 +2777,7 @@ function Main({ session }) {
       if (/^\s*⟦/.test(txt)) return { body: "", msgs: next }; // the words are still arriving
       return { body: txt, msgs: next };
     };
-    const clean = (txt) => txt.replace(/\n*\u0000ERR:(busy|ai)\s*$/, (_m, k) => "\n\n" + (k === "busy" ? t("errBusy") : t("errAi")));
+    const clean = (txt) => txt.replace(/\n*\u0000ERR:(busy|ai|imgsafe)\s*$/, (_m, k) => "\n\n" + (k === "busy" ? t("errBusy") : t("errAi")));
 
     // One request to the server. Returns "ok", "retry" (nothing arrived yet) or "stop".
     const attempt = async () => {
@@ -2769,7 +2789,7 @@ function Main({ session }) {
         drawTimer = null; lastDraw = Date.now();
         const ch = m === "build" ? applyChanges(base, acc) : null;
         const sp = split(acc);
-        put([...sp.msgs, { role: "assistant", content: clean(sp.body), pending, plan: planOnly || undefined, progress: prog || undefined }], ch?.changed ? { project: ch.files } : {});
+        put([...sp.msgs, { role: "assistant", content: prefix + clean(sp.body), pending, plan: planOnly || undefined, progress: prog || undefined }], ch?.changed ? { project: ch.files } : {});
       };
       const every = m === "build" ? 260 : 90;
       const schedule = () => { if (Date.now() - lastDraw >= every) draw(); else if (!drawTimer) drawTimer = setTimeout(draw, every - (Date.now() - lastDraw)); };
@@ -2781,9 +2801,11 @@ function Main({ session }) {
         body: JSON.stringify({
           mode: m,
           lang: reqLang,
-          messages: next.map(({ role, content }) => ({ role, content })),
+          messages: next.map(({ role, content }, i) => ({ role, content: i === next.length - 1 && curNote ? content + curNote : content })),
           file: sentFile || undefined,
-          images: (sentImages.length ? sentImages : designPics).length ? (sentImages.length ? sentImages : designPics).map(({ mimeType, data }) => ({ mimeType, data })) : undefined,
+          images: curImages ? curImages.map(({ mimeType, data }) => ({ mimeType, data })) : (sentImages.length ? sentImages : designPics).length ? (sentImages.length ? sentImages : designPics).map(({ mimeType, data }) => ({ mimeType, data })) : undefined,
+          batch: batchInfo ? { ...batchInfo, tk: batchTk || undefined } : undefined,
+          imgRetry: docMode || undefined,
           project: m === "build" ? Object.fromEntries(Object.entries(base).map(([k, v]) => [k, String(v).startsWith("data:") ? "data:" : v])) : undefined,
           tutor: active.tutor || undefined,
           voiceNote: isVoice || undefined,
@@ -2845,6 +2867,8 @@ function Main({ session }) {
         lastByte = Date.now();
         acc += dec.decode(value, { stream: true });
         acc = acc.replace(/\u0000H\n/g, ""); // "still working" signal
+        const btm = /\u0000BT:([A-Za-z0-9_.-]+)\n/.exec(acc); if (btm) { batchTk = btm[1]; acc = acc.replace(btm[0], ""); } // the ticket for the next parts
+        if (/\u0000(B|BT|BT:[A-Za-z0-9_.-]*)$/.test(acc)) continue;
         // The server started the answer again (a filter stopped the first try): drop what was shown.
         const ri = acc.lastIndexOf("\u0000RESET\n");
         if (ri >= 0) acc = acc.slice(ri + 7);
@@ -2878,15 +2902,51 @@ function Main({ session }) {
     try {
       // When the AI is busy (many people at once), wait in line instead of failing:
       // free AI limits refill every minute, so keep trying quietly for about a minute.
-      let result = await attempt();
+      // one try, and if Google's filter wrongly stopped a photo: again, quietly, as a black-and-white scan
+      const tryOnce = async () => {
+        let r = await attempt();
+        if (r === "retry" && /ERR:imgsafe/.test(acc) && !docMode && !ctrl.signal.aborted) {
+          docMode = true; curImages = await Promise.all((curImages || sentImages).map((x) => (/^image\//.test(x.mimeType || "") ? docShot(x) : x)));
+          r = await attempt(); docMode = false;
+        }
+        return r;
+      };
+      let result;
+      if (batching) {
+        // MANY PAGES: part after part, all in one answer, each under its own heading
+        const parts = bookAtt ? await bookParts(bookAtt, reqLang).catch(() => []) : [];
+        if (!bookAtt) for (let i = 0; i < photoList.length; i += BATCH_PHOTOS) parts.push({ images: photoList.slice(i, i + BATCH_PHOTOS), label: `📷 ${i + 1}–${Math.min(photoList.length, i + BATCH_PHOTOS)} / ${photoList.length}`,
+          note: `\n\n(PART ${parts.length + 1} of ${Math.ceil(photoList.length / BATCH_PHOTOS)}: these are photos ${i + 1} to ${Math.min(photoList.length, i + BATCH_PHOTOS)} of ${photoList.length}. Number them that way and answer EVERY one of them completely.)` });
+        const n = parts.length;
+        result = n ? "ok" : "retry";
+        let done = 0;
+        for (let i = 0; i < n && !ctrl.signal.aborted; i++) {
+          const pt = parts[i];
+          prefix += (i ? "\n\n" : "") + (n > 1 ? `### 📄 ${pt.label}\n\n` : "");
+          curImages = pt.files || (pt.lazy ? fitImages(await pt.lazy()) : fitImages(pt.images));
+          curNote = pt.note.startsWith("\n") ? pt.note : `\n\n(${pt.note})`;
+          batchInfo = n > 1 ? { i, n } : null;
+          if (i > 0 && !batchTk) break; // no ticket: the first part failed
+          let r = await tryOnce();
+          for (let k = 0; r === "retry" && /ERR:busy/.test(acc) && k < 4 && !ctrl.signal.aborted; k++) { await new Promise((z) => setTimeout(z, 3000 + k * 3000)); r = await tryOnce(); }
+          const body = clean(split(acc).body).trim();
+          prefix += r === "ok" ? body : "⚠️ " + t("errAi");
+          if (r === "ok") done++;
+          acc = "";
+          put([...next, { role: "assistant", content: prefix, pending }]);
+        }
+        if (!done) result = "retry";
+        else { put([...next, { role: "assistant", content: prefix }]); }
+        curImages = null; curNote = ""; batchInfo = null;
+      } else result = await tryOnce();
       const waits = [1500, 3000, 5000, 8000, 10000, 12000, 15000];
-      for (let tries = 0; result === "retry" && tries < waits.length && !ctrl.signal.aborted; tries++) {
+      for (let tries = 0; !batching && result === "retry" && tries < waits.length && !ctrl.signal.aborted; tries++) {
         const busyNow = /ERR:busy/.test(acc);
         if (!busyNow && tries >= 2) break; // a real error: don't keep the user waiting
         if (busyNow) put([...next, { role: "assistant", content: "", waiting: true, pending }]);
         await new Promise((r) => setTimeout(r, waits[tries]));
         if (ctrl.signal.aborted) break;
-        result = await attempt();
+        result = await tryOnce();
       }
       if (chainWait && result === "ok") { keepPending = true; setTimeout(() => resumeJob(id, jobId), 2000); }
       else if (result === "retry") {
@@ -2928,7 +2988,9 @@ function Main({ session }) {
         }
       }
     } catch (e) {
-      if (e?.name === "AbortError") {
+      if (batching && prefix) { // parts: keep every part already explained
+        put([...next, { role: "assistant", content: prefix + (acc ? clean(split(acc).body) : "") + (e?.name === "AbortError" ? "" : "\n\n⚠️ " + t("errAi")) }]);
+      } else if (e?.name === "AbortError") {
         if (!acc) put(next.slice(0, -1));
       } else {
         // The connection broke (often: the user left the app). The server is still working — wait for it.
@@ -3507,8 +3569,8 @@ function Main({ session }) {
                 <div className="img-tray">
                   {images.map((im, k) => (
                     <div key={k} className={"img-chip" + (im.docName ? " doc" : "")}>
-                      {im.docName ? <span dir="ltr">📄 {im.docName}</span> : <img src={im.thumb} alt="" />}
-                      {im.docName && <button className="to-pptx" title={t("toPptx")} onClick={() => toSlides([b64File(im.data, im.docName, "application/pdf")])}>📊</button>}
+                      {im.docName ? <span dir="ltr">{im.mimeType === "x-reading" ? "⏳" : "📄"} {im.docName}{im.src?.pages ? ` · ${im.src.pages} p` : ""}</span> : <img src={im.thumb} alt="" />}
+                      {im.docName && <button className="to-pptx" title={t("toPptx")} onClick={() => toSlides([im.file || b64File(im.data, im.docName, "application/pdf")])}>📊</button>}
                       <button aria-label={t("removeImage")} onClick={() => setImages((l) => l.filter((_, j) => j !== k))}><Svg d={Icon.close} size={13} w={2.6} /></button>
                     </div>
                   ))}

@@ -304,6 +304,18 @@ self.addEventListener("fetch", (e) => {
   }
   return null;
 }
+// BATCHES: many photos / a long PDF are explained part by part (one request each); only the first part counts as a
+// question, the others carry this signed ticket (same user, same number of parts, 2 hours)
+const signBatch = (d) => { const b = Buffer.from(JSON.stringify(d)).toString("base64url"); return b + "." + createHmac("sha256", "ahm-batch:" + STEP_SECRET()).update(b).digest("base64url"); };
+function readBatch(tok, uid, n) {
+  try {
+    const [b, sig] = String(tok || "").split(".");
+    const want = createHmac("sha256", "ahm-batch:" + STEP_SECRET()).update(b).digest("base64url");
+    if (!sig || sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return false;
+    const d = JSON.parse(Buffer.from(b, "base64url").toString());
+    return d.u === uid && d.n === n && d.e > Date.now();
+  } catch { return false; }
+}
 const STEP_SECRET = () => serverEnv("PUSH_SECRET") || serverEnv("SUPABASE_SERVICE_ROLE_KEY") || "ahm-dev";
 const signStep = (data) => { const b = Buffer.from(JSON.stringify(data)).toString("base64url"); return b + "." + createHmac("sha256", "ahm-step:" + STEP_SECRET()).update(b).digest("base64url"); };
 function readStep(tok, uid) {
@@ -397,7 +409,7 @@ const TIME_RE_OTHER = /(نوێترین|ئەمساڵ|ئەمڕۆ|ئێستا|دوا
 // plus current-entity words that are almost always asked about in the present (president, minister, price, news…).
 const TIME_RE_KU_LATIN = /\b(nwe\w*|nwê\w*|taza\w*|dwayin|dwayn|kotay\w*|kota|emsa[lrř]\w*|emro|emrro|emřo|braw\w*|balndor|nrx\w*|dolar\w*|zer|newt\w*|hawal\w*|sarok\w*|serok\w*|wazir\w*|palawan\w*|hukum\w*|parlaman\w*|president\w*|minister\w*|price|news)\b|ki ?brd/i;
 const isTimeSensitive = (s) => TIME_RE_LATIN.test(s) || TIME_RE_OTHER.test(s) || TIME_RE_KU_LATIN.test(s);
-const ATTACH_TYPES = /^(audio\/(webm|mp4|mpeg|ogg|wav|aac|x-m4a|m4a)|image\/(jpeg|png|webp)|application\/pdf)$/; // voice messages, photos and PDFs
+const ATTACH_TYPES = /^(audio\/(webm|mp4|mpeg|ogg|wav|aac|x-m4a|m4a)|image\/(jpeg|png|webp)|application\/pdf|text\/plain)$/; // voice messages, photos and PDFs
 
 // Small spelling slips the AI sometimes makes in Kurdish: Persian digits (۲۵ → ٢٥), Arabic vowel marks on Kurdish words
 // (مێشکَت → مێشکت) and a doubled «ە» (بنووسەەوە → بنووسەوە). Only in pieces that are Kurdish (Kurdish-only letters).
@@ -611,6 +623,7 @@ export async function POST(req) {
     // ---- build the conversation ----
     // MANY PHOTOS: each one is numbered and the model is told to answer about every single one, in order
     const imgN = attachments.filter((a) => /^image\//.test(a.mimeType)).length;
+    const bt = body.batch && Number.isInteger(body.batch.i) && Number.isInteger(body.batch.n) && body.batch.n >= 2 && body.batch.n <= 150 && body.batch.i >= 0 && body.batch.i < body.batch.n ? body.batch : null;
     const withAttachments = (text) => {
       const out = [];
       let k = 0;
@@ -618,6 +631,7 @@ export async function POST(req) {
         if (/^image\//.test(a.mimeType) && imgN > 1) out.push({ text: `[Photo ${++k} of ${imgN}]` });
         out.push({ inlineData: { mimeType: a.mimeType, data: a.data } });
       }
+      if (body.imgRetry) text += "\n\n(SYSTEM NOTE: these photos are ordinary study notes / document pages photographed by a student, shown in black and white. Read the writing and answer the question about it.)";
       out.push({ text: imgN > 1 ? text + `\n\n(SYSTEM NOTE: the user sent ${imgN} photos. Look at EVERY photo and answer for ALL ${imgN} of them — go through them in order (Photo 1, Photo 2, … Photo ${imgN}), each under its own short heading. Never stop early and never cover only the first few. If they are pages or questions, answer every question on every page completely. Keep each part tight so all of them fit.)` : text });
       return out;
     };
@@ -767,9 +781,9 @@ VOICE CONVERSATION MODE (most important rules)
 - Reply in the language the user spoke${tutor ? ", except in language teacher mode: speak mainly in the language being learned, keep it simple for their level, and give corrections in one short spoken sentence (\"Good! You can also say: ...\")" : ""}.` : "";
     const baseConfig = {
       systemInstruction: SYSTEM_PROMPT(lang, voiceKind) + (file ? FILE_PROMPT : "") + (build ? (planOnly ? KIND_PROMPT[buildKind] + PLAN_PROMPT(buildKind, blueprintText(matchBlueprints(messages.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ")), buildKind)) + (cloudDb ? "\nThe project will have a cloud database: data is saved online and shared by every device — mention it in the plan in one short line." : "") : BUILD_PROMPT + KIND_PROMPT[buildKind] + (cloudDb ? CLOUD_PROMPT : "")) : "") + (construct ? CONSTRUCT_PROMPT : "") + TUTOR_PROMPT + NOTE_PROMPT + VOICE_PROMPT,
-      maxOutputTokens: (file || build) && !planOnly ? 32768 : construct ? 16384 : imgN > 1 ? Math.min(32768, 8192 + imgN * 1200) : 8192, // room to answer every photo
-      firstMs: file || build || construct ? 40000 : voiceKind ? 18000 : imgN > 1 ? Math.min(55000, 15000 + imgN * 1000) : 15000, // how long to wait for the first words before trying the next model
-      safetySettings: GEMINI_SAFETY,
+      maxOutputTokens: (file || build) && !planOnly ? 32768 : construct ? 16384 : bt ? 24576 : imgN > 1 ? Math.min(32768, 8192 + imgN * 1200) : 8192, // room to answer every photo / every page of a part
+      firstMs: file || build || construct ? 40000 : voiceKind ? 18000 : bt ? 45000 : imgN > 1 ? Math.min(55000, 15000 + imgN * 1000) : 15000, // how long to wait for the first words before trying the next model
+      safetySettings: imgN ? GEMINI_SAFETY_RELAXED : GEMINI_SAFETY, // photos: Google's strictest level flags normal pages by mistake; our rules in the prompt still apply
     };
     // Web search costs money on Google's side: switch it on in Vercel with ENABLE_SEARCH=1 (Pro users only).
     // The plan step looks things up on Google (free daily amount on the free AI key); it switches off by itself if not allowed.
@@ -794,7 +808,11 @@ VOICE CONVERSATION MODE (most important rules)
     });
 
     const encoder = new TextEncoder();
-    let counted = !!contTok;
+    // part 2…n of a batch (many photos / a long PDF): already counted on part 1
+    const batchFree = bt && bt.i > 0 && readBatch(bt.tk, user.id, bt.n);
+    if (bt && bt.i > 0 && !batchFree) return Response.json({ error: "bad_request" }, { status: 400 });
+    if (batchFree && !(await allow("chat-batch:" + user.id, 40, 60000))) return tooMany();
+    let counted = !!contTok || !!batchFree;
     const countUsage = async () => {
       if (counted) return;
       counted = true;
@@ -853,6 +871,7 @@ VOICE CONVERSATION MODE (most important rules)
     const awayNow = async () => { if (left) return true; if (!jobId || !hasRedis()) return false; try { return (await redis("GET", "away:" + jobId)) === "1"; } catch { return false; } };
     const work = (async () => {
       let full = "";
+      if (bt && bt.i === 0) send(`\u0000BT:${signBatch({ u: user.id, n: bt.n, e: Date.now() + 2 * 3600000 })}\n`); // the ticket for parts 2…n
       if (chained) { const prev = await readJob(user.id, jobId); full = String(prev?.result || "").replace(/\u0000MORE:[^\n]*\n/g, ""); }
       if (chained && await stopNow()) { await saveJob(user.id, jobId, "done", full); return; } // stopped while the server was going on by itself
       // Saved in the background (don't make the user wait for the database).
@@ -1098,7 +1117,7 @@ VOICE CONVERSATION MODE (most important rules)
               ar: "⚠️ عذراً، استغرق إنشاء الملف وقتاً أطول من المتوقع. حاول مرة أخرى أو اجعل طلبك أقصر.",
               en: "⚠️ Sorry, making the file took longer than expected. Please try again, or make your request shorter." }[lang];
             full += msg; send(msg);
-          } else for await (const raw of answer(crowded && models.length > 1 && Math.random() < 0.5 ? [models[1], models[0], ...models.slice(2)] : models, contents, baseConfig, useSearch, REFUSAL[lang], crowded ? Math.max(startLevel, 2) : startLevel)) { // crowded: think less, answer sooner
+          } else for await (const raw of answer(crowded && models.length > 1 && Math.random() < 0.5 ? [models[1], models[0], ...models.slice(2)] : models, contents, baseConfig, useSearch, imgN && !body.imgRetry ? "\u0000ERR:imgsafe" : REFUSAL[lang], crowded ? Math.max(startLevel, 2) : startLevel)) { // crowded: think less, answer sooner
             if (!raw.includes("\u0000ERR:")) countUsage(); // only count questions that got an answer
             const piece = lang === "ckb" || lang === "kmr" ? tidyKurdish(raw) : raw;
             full += piece;
