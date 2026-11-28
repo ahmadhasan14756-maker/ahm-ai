@@ -609,6 +609,18 @@ export async function POST(req) {
     if (blocked) return blocked;
 
     // ---- build the conversation ----
+    // MANY PHOTOS: each one is numbered and the model is told to answer about every single one, in order
+    const imgN = attachments.filter((a) => /^image\//.test(a.mimeType)).length;
+    const withAttachments = (text) => {
+      const out = [];
+      let k = 0;
+      for (const a of attachments) {
+        if (/^image\//.test(a.mimeType) && imgN > 1) out.push({ text: `[Photo ${++k} of ${imgN}]` });
+        out.push({ inlineData: { mimeType: a.mimeType, data: a.data } });
+      }
+      out.push({ text: imgN > 1 ? text + `\n\n(SYSTEM NOTE: the user sent ${imgN} photos. Look at EVERY photo and answer for ALL ${imgN} of them — go through them in order (Photo 1, Photo 2, … Photo ${imgN}), each under its own short heading. Never stop early and never cover only the first few. If they are pages or questions, answer every question on every page completely. Keep each part tight so all of them fit.)` : text });
+      return out;
+    };
     const contents = messages.map((m, i) => {
       let text = stripFiles(m.content).slice(0, 30000); // made files (```ahm-file JSON) are only noise for a normal answer
       const last = i === messages.length - 1;
@@ -619,9 +631,7 @@ export async function POST(req) {
         const files = project.length ? project.map(([k, v]) => `\`\`\`file:${k}\n${v}\n\`\`\``).join("\n\n") : "(empty project)";
         text = `Current project files:\n\n${files}\n\nRequest: ${text}`;
       }
-      const parts = [{ text }];
-      if (last && attachments.length) parts.unshift(...attachments.map((a) => ({ inlineData: { mimeType: a.mimeType, data: a.data } })));
-      return { role: m.role === "assistant" ? "model" : "user", parts };
+      return { role: m.role === "assistant" ? "model" : "user", parts: last && attachments.length ? withAttachments(text) : [{ text }] };
     });
 
     // Like Claude's plans: Pro (and the owner) get the smartest model; free users get the fast, light model
@@ -757,8 +767,8 @@ VOICE CONVERSATION MODE (most important rules)
 - Reply in the language the user spoke${tutor ? ", except in language teacher mode: speak mainly in the language being learned, keep it simple for their level, and give corrections in one short spoken sentence (\"Good! You can also say: ...\")" : ""}.` : "";
     const baseConfig = {
       systemInstruction: SYSTEM_PROMPT(lang, voiceKind) + (file ? FILE_PROMPT : "") + (build ? (planOnly ? KIND_PROMPT[buildKind] + PLAN_PROMPT(buildKind, blueprintText(matchBlueprints(messages.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join(" ")), buildKind)) + (cloudDb ? "\nThe project will have a cloud database: data is saved online and shared by every device — mention it in the plan in one short line." : "") : BUILD_PROMPT + KIND_PROMPT[buildKind] + (cloudDb ? CLOUD_PROMPT : "")) : "") + (construct ? CONSTRUCT_PROMPT : "") + TUTOR_PROMPT + NOTE_PROMPT + VOICE_PROMPT,
-      maxOutputTokens: (file || build) && !planOnly ? 32768 : construct ? 16384 : 8192,
-      firstMs: file || build || construct ? 40000 : voiceKind ? 18000 : 15000, // how long to wait for the first words before trying the next model
+      maxOutputTokens: (file || build) && !planOnly ? 32768 : construct ? 16384 : imgN > 1 ? Math.min(32768, 8192 + imgN * 1200) : 8192, // room to answer every photo
+      firstMs: file || build || construct ? 40000 : voiceKind ? 18000 : imgN > 1 ? Math.min(55000, 15000 + imgN * 1000) : 15000, // how long to wait for the first words before trying the next model
       safetySettings: GEMINI_SAFETY,
     };
     // Web search costs money on Google's side: switch it on in Vercel with ENABLE_SEARCH=1 (Pro users only).
@@ -780,9 +790,7 @@ VOICE CONVERSATION MODE (most important rules)
         const files = all.length ? all.map(([k, v]) => `\`\`\`file:${k}\n${v}\n\`\`\``).join("\n\n") : "(empty project)";
         text = `Current project files:\n\n${files}\n\nRequest: ${text}\n\n${extra}`;
       }
-      const parts = [{ text }];
-      if (last && attachments.length) parts.unshift(...attachments.map((a) => ({ inlineData: { mimeType: a.mimeType, data: a.data } })));
-      return { role: m.role === "assistant" ? "model" : "user", parts };
+      return { role: m.role === "assistant" ? "model" : "user", parts: last && attachments.length ? withAttachments(text) : [{ text }] };
     });
 
     const encoder = new TextEncoder();

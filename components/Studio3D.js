@@ -189,6 +189,13 @@ const TYPE_NAMES = { living: ["هۆڵ", "Living", "هۆل", "الصالة"], gue
   bath: ["حەمام / ئاودەست", "Bath", "حەمام / ئاڤدەست", "حمام"], hall: ["ڕاڕەو", "Hall", "ڕێڕەو", "ممر"], stairs: ["پەیژە", "Stairs", "پەیژە", "درج"], garage: ["گەراج", "Garage", "گەراج", "كراج"], office: ["ئۆفیس", "Office", "ئۆفیس", "مكتب"], storage: ["کۆگا", "Storage", "کۆگەه", "مخزن"], balcony: ["باڵکۆن", "Balcony", "بالکۆن", "بلكونة"], other: ["تر", "Other", "دی", "أخرى"] };
 
 const KEY3D = "ahm3d:v1", PKEY = "ahm3d:prices";
+// door / window kinds: [style, emoji, w, h, sill, ckb, en, kmr, ar]
+const OPEN_PRESETS = {
+  door: [["single", "🚪", 0.9, 2.1, 0, "ئاسایی", "Standard", "ئاسایی", "عادي"], ["double", "🚪🚪", 1.6, 2.3, 0, "دوو دەرگا", "Double", "دوو دەرگەه", "مزدوج"], ["arch", "⛩️", 1.2, 2.6, 0, "کەوانەیی", "Arched", "کەوانەیی", "مقوّس"],
+    ["glass", "🔲", 1.0, 2.2, 0, "شووشە", "Glass", "شووشە", "زجاجي"], ["sliding", "↔️", 2.4, 2.3, 0, "خلیسکێن (بالکۆن)", "Sliding (balcony)", "خلیسک", "منزلق (شرفة)"]],
+  window: [["normal", "🪟", 1.4, 1.3, 0.9, "ئاسایی", "Standard", "ئاسایی", "عادي"], ["arch", "⛩️", 1.2, 1.8, 0.8, "کەوانەیی", "Arched", "کەوانەیی", "مقوّس"], ["kurdish", "🏛️", 1.2, 1.8, 0.8, "کوردی (کەوانە + شیش)", "Kurdish (arch + bars)", "کوردی", "كردي (قوس + حديد)"],
+    ["round", "⭕", 0.9, 0.9, 1.4, "خڕ", "Round", "خڕ", "دائري"], ["tall", "▯", 1.2, 2.5, 0.1, "درێژ (تا زەوی)", "Tall (to the floor)", "درێژ", "طويل (حتى الأرض)"], ["wide", "▭", 3.0, 1.4, 0.9, "پان", "Wide", "پان", "عريض"], ["grille", "▦", 1.4, 1.3, 0.9, "شیشدار", "With bars", "شیشدار", "بحديد"]],
+};
 // the ❓ guide: [icon, ckb, en, kmr, ar]
 const HELP = [
   ["🏠", "خانووی ئامادە: لە ئامرازی «ژوور» خانوویەکی ١٠٠، ١٥٠ یان ٢٠٠ مەتری هەڵبژێرە — هەموو ژوورەکان، دەرگا و پەنجەرەکان خۆکار دروست دەبن.", "Ready house: in the Room tool pick a 100, 150 or 200 m² house — every room, door and window is built for you.", "خانیێ ئامادە: د ئامرازێ «ژوور» دا خانیەکێ ١٠٠، ١٥٠ یان ٢٠٠ مەتری هەلبژێرە.", "منزل جاهز: من أداة «غرفة» اختر منزلاً 100 أو 150 أو 200 م² — تُبنى كل الغرف والأبواب والنوافذ تلقائياً."],
@@ -198,6 +205,8 @@ const HELP = [
   ["🎨", "ڕەنگ و کەرەستە: ڕەنگی دیوار، کاشیی زەوی، بلۆک یان خشت.", "Paint & materials: wall colours, floor tiles, blocks or bricks.", "ڕەنگ و کەرەستە: ڕەنگێ دیواری، کاشیێ ئەردی.", "الدهان والمواد: ألوان الجدران وبلاط الأرض والبلوك والطابوق."],
   ["🤖", "AI: بە کوردی بنووسە، بۆ نموونە «دیوارەکانی دەرەوە بکە ٣٠ سانتی».", "AI: type in your language, e.g. “make the outside walls 30 cm”.", "AI: ب کوردی بنڤیسە.", "AI: اكتب بلغتك، مثلاً «اجعل الجدران الخارجية 30 سم»."],
   ["👀", "سەیرکردن: نەخشە (لە سەرەوە)، 3D (بە دوو پەنجە بیسوڕێنە و نزیکی بکەرەوە)، پیاسە (بە ناو خانووەکەدا بڕۆ).", "Views: Plan (from above), 3D (two fingers to turn and zoom), Walk (walk through the house).", "دیتن: نەخشە، 3D، پیاسە.", "العرض: مخطط (من الأعلى)، ثلاثي الأبعاد (إصبعان للتدوير والتكبير)، تجوّل (امشِ داخل المنزل)."],
+  ["🛋️", "دیزاینی ناوەوە: دوگمەی «🛋️ دیزاینی ناوەوە» ← ژوورێک هەڵبژێرە ← کامێرا بە فراوانی دەچێتە ناوی. فەرش، قەنەفە، جێگا، قاپ و کەوچک… هەڵبژێرە و لە ژوورەکەدا دابگرە. دیوار و زەویش بگۆڕە.", "Interior: “🛋️ Interior” → pick a room → a wide camera goes inside. Pick rugs, sofas, beds, plates… and tap in the room. Change walls and floor too.", "دیزاینا ناڤ: «🛋️ دیزاینا ناڤ» ← ژوورەکێ هەلبژێرە.", "التصميم الداخلي: «🛋️ تصميم داخلي» ← اختر غرفة ← تدخل الكاميرا بعدسة واسعة. اختر السجاد والكنب والأسرّة والصحون… واضغط داخل الغرفة."],
+  ["🚪", "جۆری دەرگا و پەنجەرە: کە ئامرازی دەرگا یان پەنجەرە هەڵدەبژێریت، لە سەرەوە جۆرەکەی هەڵبژێرە: کەوانەیی، خڕ، درێژ، پان، شیشدار، کوردی، دوو دەرگا، شووشە، خلیسکێن.", "Door & window kinds: with the Door or Window tool, pick a kind at the top: arched, round, tall, wide, with bars, Kurdish, double, glass, sliding.", "جۆرێن دەرگەه و پەنجەرێ: ل سەری هەلبژێرە.", "أنواع الأبواب والنوافذ: مع أداة الباب أو النافذة اختر النوع في الأعلى: مقوّس، دائري، طويل، عريض، بحديد، كردي، مزدوج، زجاجي، منزلق."],
   ["💰", "تێچوو: خەمڵاندنی بلۆک، چیمەنتۆ، کۆنکرێت و کاشی — نرخەکان بگۆڕە بۆ نرخی ناوچەکەت.", "Cost: blocks, cement, concrete and tiles — change the prices to your local ones.", "مەسرەف: بلۆک، چیمەنتۆ، کۆنکرێت.", "التكلفة: البلوك والإسمنت والخرسانة والبلاط — غيّر الأسعار لأسعار منطقتك."],
   ["💾", "پاشەکەوت: خۆکار پاشەکەوت دەبێت. لە «زیاتر» وێنەی 4K، فایلی 3D یان پرۆژەکەت دابگرە.", "Saving is automatic. In “More” download a 4K picture, a 3D file or your project.", "پاشەکەفت ب خۆ دبیت.", "الحفظ تلقائي. من «المزيد» نزّل صورة 4K أو ملف 3D أو مشروعك."],
 ];
@@ -298,6 +307,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [big, setBig] = useState(false); // full view while walking
   const [driving, setDriving] = useState(null); // the car you are driving
   const [driveCam, setDriveCam] = useState("chase");
+  const [openStyle, setOpenStyle] = useState({ door: "single", window: "normal" });
   const [inRoom, setInRoom] = useState(null); // interior design: the room the camera is inside
   const [inCat, setInCat] = useState("living");
   const [inWall, setInWall] = useState({ m: "wallpaper", c: "#e9dfcf" });
@@ -501,12 +511,14 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       if (tool === "erase") { if (hit) { edit([{ op: "delete", id: hit.id }]); if (sel === hit.id) setSel(null); } return; }
       if (hit?.type === "wall") {
         const kind = tool;
-        edit([{ op: "addOpening", wall: hit.id, kind, at: hit.at, w: kind === "door" ? 0.9 : 1.2, h: kind === "door" ? 2.1 : 1.2, sill: kind === "door" ? 0 : 1 }]);
+        const pr = OPEN_PRESETS[kind].find((x) => x[0] === openStyle[kind]) || OPEN_PRESETS[kind][0];
+        const wallH = modelRef.current.walls.find((x) => x.id === hit.id)?.h || 3;
+        edit([{ op: "addOpening", wall: hit.id, kind, at: hit.at, w: pr[2], h: Math.min(pr[3], wallH - pr[4] - 0.15), sill: pr[4], style: pr[0] }]);
       } else say(tx("h_" + tool));
       return;
     }
     const raw = e.toFloor(cx, cy); if (!raw) return;
-    if (tool === "place" && placing) { placeAt(raw); return; }
+    if (tool === "place" && placing) { placeAt(raw, cx, cy); return; }
     if (tool === "wall") {
       const p = e.snap(raw, draft?.start);
       if (!draft?.start) { setDraft({ start: p, first: p }); preview(p); } else addWallTo(p);
@@ -709,8 +721,15 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     const off = best.w.t / 2 + (P.wall ? 0.004 : P.back / 2 + 0.02);
     return { x: best.px + nx * off, z: best.pz + nz * off, y: P.wall || 0, rot: Math.round((Math.atan2(nx, nz) * 180) / Math.PI) };
   }
-  function placeAt(raw) {
+  function placeAt(raw, cx, cy) {
     const k = placing.kind;
+    if (PROPS[k].top && cx != null) { // plates, a tea set, a vase… sit on the table / counter under the finger
+      const t = eng.current.topAt(cx, cy);
+      if (t) {
+        const inR = modelRef.current.rooms.some((r) => t.x > r.x && t.x < r.x + r.w && t.z > r.z && t.z < r.z + r.d);
+        commit(applyOps(modelRef.current, [{ ...propOp(k, t.x, t.z, 0), y: Math.max(0, Math.round((t.y - (inR ? 0.06 : 0)) * 100) / 100) }])); return;
+      }
+    }
     if (!placing.line) { const mt = mount(k, raw.x, raw.z); commit(applyOps(modelRef.current, [{ ...propOp(k, mt.x, mt.z, mt.rot), y: mt.y || 0 }])); return; }
     if (!placing.a) { setPlacing({ ...placing, a: raw }); eng.current.setPreview([{ x: raw.x, z: raw.z }]); return; }
     const a = placing.a, L2 = Math.hypot(raw.x - a.x, raw.z - a.z);
@@ -878,6 +897,11 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
         <canvas ref={canvasRef} className="s3d-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
           onPointerCancel={() => (down.current = null)} onContextMenu={(e) => e.preventDefault()} />
         {view !== "walk" && tool !== "place" && !driving && <p className="s3d-hint">{tx("h_" + tool)}</p>}
+        {view !== "walk" && (tool === "door" || tool === "window") && (
+          <div className="s3d-rooms s3d-styles">{OPEN_PRESETS[tool].map((p2) => (
+            <button key={p2[0]} className={"s3d-btn" + (openStyle[tool] === p2[0] ? " gold" : "")} onClick={() => setOpenStyle({ ...openStyle, [tool]: p2[0] })}>{p2[1]} {p2[5 + L] || p2[5]}</button>))}
+          </div>
+        )}
         {(view !== "walk" || inRoom) && tool === "place" && placing && (
           <div className="s3d-placebar">
             <span>{PROPS[placing.kind].e} {tx(placing.line ? "placingLine" : "placing").replace("{n}", PROPS[placing.kind].n[L] || PROPS[placing.kind].n[0])}</span>
@@ -963,6 +987,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
           <div className="s3d-steps">
             <button className="act" onClick={saveProject}>{tx("saveP")}</button>
             <button className="act" onClick={restart}>{tx("restart")}</button>
+            <button className="act inside" onClick={() => setPanel("inside")}>{tx("inside")}</button>
             {[["s1", m.rooms.length > 0, () => { setTool("room"); setView("plan"); setPanel(null); say(tx("h_s1")); }],
               ["r2", m.walls.some((w) => !w.fence) && m.walls.filter((w) => !w.fence).every((w) => (w.built ?? w.h) >= w.h - 0.01), () => { setTool("lay"); setView("3d"); }],
               ["s3", m.openings.some((o) => m.walls.find((w) => w.id === o.wall && !w.fence)), () => { setTool("door"); setView("3d"); }],
@@ -972,6 +997,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
               ["r7", (m.patches || []).length > 0, () => { setTool("garden"); setView("3d"); }],
               ["s5", m.walls.some((w) => w.fence), makeFence],
               ["r9", (m.items || []).some((i) => i.prop?.startsWith("car_") || i.pic), () => { setLibTab("props"); setPanel("items"); }],
+              ["inside", (m.items || []).some((i) => ["living", "bedroom", "kids", "kitchen", "bath", "decor"].includes(PROPS[i.prop]?.c)), () => setPanel("inside")],
               ["s7", false, () => setView("walk")]].map(([k, ok, go], i) => (
               <button key={k} className={ok ? "ok" : ""} onClick={go}><em>{ok ? "✓" : i + 1}</em>{tx(k)}</button>
             ))}
@@ -1071,6 +1097,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
                 <label>{tx("width")} {num(selOpen.w, (v) => edit([{ op: "setOpening", id: sel, w: v }]))}</label>
                 <label>{tx("height")} {num(selOpen.h, (v) => edit([{ op: "setOpening", id: sel, h: v }]))}</label>
                 {selOpen.kind === "window" && <label>{tx("sill")} {num(selOpen.sill, (v) => edit([{ op: "setOpening", id: sel, sill: v }]))}</label>}
+                <div className="s3d-chips">{OPEN_PRESETS[selOpen.kind].map((p2) => (
+                  <button key={p2[0]} className={(selOpen.style || OPEN_PRESETS[selOpen.kind][0][0]) === p2[0] ? "on" : ""} onClick={() => { const wallH = m.walls.find((x) => x.id === selOpen.wall)?.h || 3; edit([{ op: "setOpening", id: sel, style: p2[0], w: p2[2], h: Math.min(p2[3], wallH - p2[4] - 0.15), sill: p2[4] }]); }}>{p2[1]} {p2[5 + L] || p2[5]}</button>))}</div>
                 <button className="s3d-btn danger" onClick={() => { edit([{ op: "delete", id: sel }]); setSel(null); }}>{tx("del")}</button>
               </div>
             ) : selRoom ? (

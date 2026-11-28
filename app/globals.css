@@ -2389,3 +2389,7 @@ button:hover > .tile3d { transform: perspective(240px) rotateX(0) translateY(-2p
 .s3d-pedals .s3d-btn.big { width: 68px; height: 68px; font-size: 26px; border-radius: 18px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .s3d-tabs { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
 @media (max-width: 560px) { .s3d-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; } }
+.s3d-styles { top: 56px; }
+@media (max-width: 560px) { .s3d-styles { top: 64px; } }
+.s3d-steps .act.inside { background: #e8b44a; color: #1a1408; font-weight: 800; }
+.s3d-rooms.s3d-styles { top: auto !important; bottom: 10px; }
