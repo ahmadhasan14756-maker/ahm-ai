@@ -3,7 +3,7 @@
 // Preview for the owner only (the button shows only for the owner; the AI route checks it too).
 import { useEffect, useRef, useState } from "react";
 import { PROPS, PROP_CATS, INSIDE_CATS, findProps, CAR_COLORS } from "../lib/props3d";
-import { Studio3D, emptyModel, applyOps, addRoom, buildRoom, buildHouse, HOUSES, findSpot, roomFits, snapRoom, planToModel, boq, wallLen, uid, ROOM_TYPES, WALL_COLORS, DEFAULT_PRICES, MATERIALS } from "../lib/studio3d";
+import { Studio3D, emptyModel, applyOps, addRoom, buildRoom, buildHouse, buildTower, lvOf, topLv, HOUSES, findSpot, roomFits, snapRoom, planToModel, boq, wallLen, uid, ROOM_TYPES, WALL_COLORS, DEFAULT_PRICES, MATERIALS } from "../lib/studio3d";
 
 const T = {
   title: ["AHM 3D Studio", "AHM 3D Studio", "AHM 3D Studio", "AHM 3D Studio"],
@@ -41,6 +41,17 @@ const T = {
   roomFloor: ["زەوی ئەم ژوورە", "This room's floor", "ئەردێ ڤێ ژوورێ", "أرضية هذه الغرفة"], apply: ["✅ جێبەجێ بکە", "✅ Apply", "✅ جێبەجێ بکە", "✅ طبّق"],
   furnish: ["کەلوپەل — یەکێک هەڵبژێرە و لە ناو ژوورەکە دابگرە (لای دیوار خۆی ڕێک دەکەوێت)", "Furniture — pick one and tap in the room (it backs onto the wall by itself)", "کەلوپەل — هەلبژێرە و ل ناڤ ژوورێ بکە", "الأثاث — اختر قطعة واضغط داخل الغرفة (تلتصق بالجدار تلقائياً)"],
   m_wallpaper: ["وۆڵپەیپەر", "Wallpaper", "وۆلپەیپەر", "ورق جدران"], m_stripes: ["هێڵدار", "Stripes", "هێلدار", "مخطط"], m_panel: ["داری دیوار", "Wood panels", "دارێ دیواری", "ألواح خشب"], m_gypsum: ["جبسی 3D", "3D gypsum", "جبسێ 3D", "جبس ثلاثي الأبعاد"], m_parquet: ["پارکێت", "Parquet", "پارکێت", "باركيه"],
+  floorNo: ["نهۆمی {n}", "Floor {n}", "نهۆمێ {n}", "الطابق {n}"], addFloor: ["➕ نهۆم", "➕ Floor", "➕ نهۆم", "➕ طابق"],
+  onlyThis: ["👁️ تەنها ئەم نهۆمە", "👁️ This floor only", "👁️ تنێ ئەڤ نهۆمە", "👁️ هذا الطابق فقط"],
+  newFloor: ["نهۆمێکی نوێ لەسەر خانووەکە", "A new floor on top", "نهۆمەکێ نوی", "طابق جديد في الأعلى"],
+  copyFloor: ["📋 وەک نهۆمی خوارەوە (ژوور، دیوار، دەرگا و پەنجەرە)", "📋 Same as the floor below (rooms, walls, doors, windows)", "📋 وەک نهۆمێ خوارێ", "📋 مثل الطابق السفلي (الغرف والجدران والأبواب والنوافذ)"],
+  emptyFloor: ["⬜ بەتاڵ — خۆم ژوورەکانی دادەنێم", "⬜ Empty — I'll add the rooms", "⬜ ڤالا", "⬜ فارغ — سأضيف الغرف بنفسي"],
+  floorDone: ["✅ نهۆمی {n} زیاد کرا. ئێستا لەسەر ئەم نهۆمە کار دەکەیت.", "✅ Floor {n} added — you're working on it now.", "✅ نهۆمێ {n} هاتە زێدەکرن.", "✅ أُضيف الطابق {n} — أنت تعمل عليه الآن."],
+  myHouse: ["📐 خانوو بە قەبارەی خۆت", "📐 A house of your own size", "📐 خانی ب قەبارێ خۆ", "📐 منزل بالمساحة التي تريدها"],
+  area: ["ڕووبەر (م²)", "Area (m²)", "ڕووبەر (م²)", "المساحة (م²)"], build: ["🏗️ دروستی بکە", "🏗️ Build", "🏗️ چێ بکە", "🏗️ ابنِ"], beside: ["➕ لە تەنیشت", "➕ Beside it", "➕ ل تەنشت", "➕ بجانبه"],
+  tower: ["🏢 عیمارەت (چەند نهۆمی)", "🏢 Apartment building", "🏢 عیمارەت", "🏢 عمارة سكنية"], floorsN: ["نهۆم", "Floors", "نهۆم", "طوابق"], flatsN: ["شوقە لە هەر نهۆمێک", "Flats per floor", "شوقە د هەر نهۆمەکێ دا", "شقق في كل طابق"],
+  widthM: ["پانی (م)", "Width (m)", "پانی (م)", "العرض (م)"], depthM: ["درێژی (م)", "Depth (m)", "درێژی (م)", "العمق (م)"], flat: ["شوقە", "Flat", "شوقە", "شقة"],
+  towerDone: ["✅ عیمارەتەکە دروست کرا: {f} نهۆم، {n} شوقە.", "✅ Building ready: {f} floors, {n} flats.", "✅ عیمارەت هاتە چێکرن.", "✅ العمارة جاهزة: {f} طوابق، {n} شقة."],
   help: ["❓ ڕێنمایی", "❓ Help", "❓ ڕێنمایی", "❓ مساعدة"],
   rbType: ["جۆری ژوور", "Room type", "جۆرێ ژوورێ", "نوع الغرفة"], depth: ["درێژی (م)", "Length (m)", "درێژی (م)", "الطول (م)"],
   rbDoor: ["دەرگا", "Door", "دەرگەه", "باب"], rbWin: ["پەنجەرە", "Windows", "پەنجەرە", "نوافذ"], rbAuto: ["دیوارەکان خۆی بیانکات", "Build the walls too", "دیوار ب خۆ چێ ببن", "يبني الجدران أيضاً"],
@@ -301,6 +312,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [rb, setRb] = useState({ type: "bedroom", w: "4", d: "4", door: true, win: true, auto: true });
   const [ghost, setGhost] = useState(null);
   const [help, setHelp] = useState(false);
+  const [hArea, setHArea] = useState("180");
+  const [tw, setTw] = useState({ floors: "5", flats: 2, w: "18", d: "14" });
   const [propCat, setPropCat] = useState("tree");
   const [propQ, setPropQ] = useState("");
   const [placing, setPlacing] = useState(null); // { kind, line, a } tap the ground to put a catalog object there
@@ -308,6 +321,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   const [driving, setDriving] = useState(null); // the car you are driving
   const [driveCam, setDriveCam] = useState("chase");
   const [openStyle, setOpenStyle] = useState({ door: "single", window: "normal" });
+  const [onlyLv, setOnlyLv] = useState(false);
+  useEffect(() => { if (eng.current) { eng.current.onlyLv = onlyLv; eng.current.build(); eng.current.syncItems?.(); } }, [onlyLv]);
   const [inRoom, setInRoom] = useState(null); // interior design: the room the camera is inside
   const [inCat, setInCat] = useState("living");
   const [inWall, setInWall] = useState({ m: "wallpaper", c: "#e9dfcf" });
@@ -432,11 +447,11 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   }
   function nudge(dx, dz) { setGhost((g) => { if (!g) return g; const r = { x: Math.round((g.x + dx) * 100) / 100, z: Math.round((g.z + dz) * 100) / 100, w: g.w, d: g.d }; return { ...r, ok: roomFits(modelRef.current, r) }; }); }
   // a whole ready house, room by room, walls growing up
-  function makeHouse(size) {
+  function makeHouse(size, opts = {}) {
     const mm = modelRef.current;
-    if (mm.rooms.length && !confirm(tx("houseReplace"))) return;
+    if (mm.rooms.length && !opts.append && !confirm(tx("houseReplace"))) return;
     const nameOf = (type, n) => (TYPE_NAMES[type]?.[L] || TYPE_NAMES[type]?.[0] || "") + (n > 1 ? " " + n : "");
-    const r = buildHouse(mm, size, nameOf);
+    const r = buildHouse(mm, size, nameOf, opts);
     if (!r) return;
     if (r.tooBig) { say(tx("houseBig").replace("{w}", r.W).replace("{d}", r.D)); return; }
     let next = r.model;
@@ -445,13 +460,53 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     setTimeout(() => { eng.current?.fit(); if (!REAL || rb.auto) eng.current?.animateBuild(REAL ? 6500 : 4000, r.fresh); }, 60);
     setTimeout(() => say(tx("houseDone")), REAL ? 6800 : 4300);
   }
+  // an apartment building (or one more beside the ones already there)
+  function makeTower(append) {
+    const mm = modelRef.current;
+    if (mm.rooms.length && !append && !confirm(tx("houseReplace"))) return;
+    const flats = tw.flats;
+    const nameOf = (type, n, f, k) => (TYPE_NAMES[type]?.[L] || TYPE_NAMES[type]?.[0] || "") + (n > 1 ? " " + n : "") + (flats > 1 ? ` · ${tx("flat")} ${f * flats + k + 1}` : "");
+    const floors = Math.max(1, Math.min(20, parseInt(fa(tw.floors)) || 4));
+    const r = buildTower(mm, { floors, flats, w: Math.max(8, Math.min(60, parseFloat(fa(tw.w)) || 18)), d: Math.max(8, Math.min(60, parseFloat(fa(tw.d)) || 14)), nameOf, append });
+    let next = r.model;
+    if (REAL) { next = unbuilt(next); if (rb.auto) next = { ...next, walls: next.walls.map((w) => ({ ...w, built: w.h })) }; }
+    commit(next); setPanel(null); setTool("select");
+    setTimeout(() => { eng.current?.fit(); if (!REAL || rb.auto) eng.current?.animateBuild(REAL ? 7000 : 4500, r.fresh); }, 60);
+    say(tx("towerDone").replace("{f}", floors).replace("{n}", floors * flats));
+  }
+  function addFloor(copy) {
+    const mm = modelRef.current;
+    const next = applyOps(mm, [{ op: "addFloor", copy, built: !REAL || rb.auto }]);
+    commit(REAL ? unbuilt(next) : next); setPanel(null); setTool(copy ? "select" : "room");
+    say(tx("floorDone").replace("{n}", (next.lv || 0) + 1));
+    if (copy) setTimeout(() => eng.current?.animateBuild(REAL ? 4500 : 2600, next.walls.filter((w) => lvOf(w) === next.lv).map((w) => w.id)), 60);
+  }
   const houseBtns = (cls = "") => (
+    <>
     <div className={"s3d-houses " + cls}>
       {Object.keys(HOUSES).map((n) => (
         <button key={n} className="s3d-btn" onClick={() => makeHouse(+n)}>
           <b>{n} م²</b><small>{tx("houseN").replace("{b}", HOUSES[n].rooms.filter((x) => x[0] === "bedroom").length)}</small>
         </button>))}
     </div>
+    <p className="s3d-sub">{tx("myHouse")}</p>
+    <div className="s3d-row start s3d-rbsize">
+      <label className="s3d-in">{tx("area")}<input inputMode="numeric" value={hArea} onChange={(e) => setHArea(e.target.value.slice(0, 4))} /></label>
+      <button className="s3d-btn gold" onClick={() => makeHouse(0, { area: Math.max(40, Math.min(800, parseFloat(fa(hArea)) || 150)) })}>{tx("build")}</button>
+      {m.rooms.length > 0 && <button className="s3d-btn" onClick={() => makeHouse(0, { area: Math.max(40, Math.min(800, parseFloat(fa(hArea)) || 150)), append: true })}>{tx("beside")}</button>}
+    </div>
+    <p className="s3d-sub">{tx("tower")}</p>
+    <div className="s3d-row start s3d-rbsize">
+      <label className="s3d-in">{tx("floorsN")}<input inputMode="numeric" value={tw.floors} onChange={(e) => setTw({ ...tw, floors: e.target.value.slice(0, 2) })} /></label>
+      <label className="s3d-in">{tx("widthM")}<input inputMode="decimal" value={tw.w} onChange={(e) => setTw({ ...tw, w: e.target.value.slice(0, 4) })} /></label>
+      <label className="s3d-in">{tx("depthM")}<input inputMode="decimal" value={tw.d} onChange={(e) => setTw({ ...tw, d: e.target.value.slice(0, 4) })} /></label>
+    </div>
+    <div className="s3d-chips"><span className="s3d-sub">{tx("flatsN")}:</span>{[1, 2, 4].map((n) => <button key={n} className={tw.flats === n ? "on" : ""} onClick={() => setTw({ ...tw, flats: n })}>{n}</button>)}</div>
+    <div className="s3d-row start">
+      <button className="s3d-btn gold" onClick={() => makeTower(false)}>{tx("tower")}</button>
+      {m.rooms.length > 0 && <button className="s3d-btn" onClick={() => makeTower(true)}>{tx("beside")}</button>}
+    </div>
+    </>
   );
 
   function buildHere() {
@@ -752,6 +807,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
   }
   // ---------- interior design ----------
   function enterRoom(id, k = 0) {
+    const rr = modelRef.current.rooms.find((x) => x.id === id);
+    if (rr && lvOf(rr) !== (modelRef.current.lv || 0)) edit([{ op: "setLv", lv: lvOf(rr) }]);
     setInRoom(id); setTool("select"); setSel(null); setPanel("inside");
     if (view !== "walk") setView("walk");
     setTimeout(() => eng.current?.roomCam(id, k), 80);
@@ -1039,6 +1096,14 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
             </div>
           </div>
         )}
+        {m.rooms.length > 0 && view !== "walk" && !driving && !setup && (
+          <div className="s3d-floors">
+            {Array.from({ length: topLv(m) + 1 }, (_, i) => topLv(m) - i).map((i) => (
+              <button key={i} className={"s3d-btn" + ((m.lv || 0) === i ? " gold" : "")} onClick={() => edit([{ op: "setLv", lv: i }])}>{tx("floorNo").replace("{n}", i + 1)}</button>))}
+            <button className="s3d-btn" onClick={() => setPanel("floor")}>{tx("addFloor")}</button>
+            {topLv(m) > 0 && <button className={"s3d-btn" + (onlyLv ? " gold" : "")} onClick={() => setOnlyLv(!onlyLv)}>{tx("onlyThis")}</button>}
+          </div>
+        )}
         {toast && <div className="s3d-toast" role="status">{toast}</div>}
         {help && (
           <div className="s3d-help" onClick={() => setHelp(false)}>
@@ -1212,6 +1277,13 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
                 edit([{ op: "pour", id: "*" }]); say(tx("pouring"));
                 m.rooms.forEach((r, i) => setTimeout(() => eng.current?.pour(r.id), 40 + i * 450));
               }}>{tx("pourAll")}</button>
+            </div>
+          )}
+          {panel === "floor" && (
+            <div className="s3d-form">
+              <p className="s3d-sub">{tx("newFloor")} — {tx("floorNo").replace("{n}", topLv(m) + 2)}</p>
+              <button className="s3d-btn gold s3d-wide" onClick={() => addFloor(true)}>{tx("copyFloor")}</button>
+              <button className="s3d-btn s3d-wide" onClick={() => addFloor(false)}>{tx("emptyFloor")}</button>
             </div>
           )}
           {panel === "inside" && (
