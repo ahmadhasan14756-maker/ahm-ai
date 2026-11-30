@@ -588,7 +588,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     }
   }
   const onDown = (ev) => {
-    down.current = { x: ev.clientX, y: ev.clientY, n: (down.current?.n || 0) + 1, lx: ev.clientX, ly: ev.clientY };
+    down.current = { x: ev.clientX, y: ev.clientY, n: (down.current?.n || 0) + 1, lx: ev.clientX, ly: ev.clientY, t: Date.now(), far: (down.current?.far || 0), touch: ev.pointerType !== "mouse" };
     // a piece of furniture that is already selected: drag it along the floor
     const it = (modelRef.current.items || []).find((i) => i.id === sel);
     if (tool === "select" && it && view !== "walk") {
@@ -609,6 +609,8 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     return true;
   };
   const onMove = (ev) => {
+    // remember how far the finger went: a drag that came back is still a drag, not a tap
+    if (down.current) down.current.far = Math.max(down.current.far || 0, Math.hypot(ev.clientX - down.current.x, ev.clientY - down.current.y));
     if (drag.current) {
       const p = eng.current.toFloor(ev.clientX, ev.clientY); if (!p) return;
       drag.current.x = p.x + drag.current.dx; drag.current.z = p.z + drag.current.dz;
@@ -631,10 +633,15 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
     if (drag.current) { const dd = drag.current; if (moved) { endDrag(); down.current = null; return; } drag.current = null; eng.current.controls.enabled = view === "3d"; eng.current.plan.enabled = view === "plan"; void dd; }
     const d = down.current; down.current = null;
     if (!d || driving) return;
-    if (view === "walk" && inRoom) { if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8 && d.n === 1) tap(ev.clientX, ev.clientY); return; }
-    if (view === "walk" && !inRoom) { if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8 && d.n === 1) eng.current.walkTo(ev.clientX, ev.clientY); return; }
-    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 8 && d.n === 1) tap(ev.clientX, ev.clientY);
+    // a tap = one finger, short, and it stayed put (fingers are less exact than a mouse)
+    const lim = d.touch ? 14 : 8;
+    const isTap = d.n === 1 && Date.now() - d.t < 600 && Math.max(d.far || 0, Math.hypot(ev.clientX - d.x, ev.clientY - d.y)) < lim;
+    if (view === "walk" && inRoom) { if (isTap) tap(ev.clientX, ev.clientY); return; }
+    if (view === "walk" && !inRoom) { if (isTap) eng.current.walkTo(ev.clientX, ev.clientY); return; }
+    if (isTap) tap(ev.clientX, ev.clientY);
   };
+  // the phone took the touch away (scroll, system gesture): forget it so the next tap works
+  const onCancel = () => { if (drag.current) endDrag(); down.current = null; };
   function wallByLength(dx, dz) {
     const v = parseFloat(fa(lenIn)); const s = draft?.start;
     if (!s || !(v > 0)) return;
@@ -951,7 +958,7 @@ export default function Studio3DView({ lang, getToken, onBack, mode }) {
       </header>
 
       <div className="s3d-stage">
-        <canvas ref={canvasRef} className="s3d-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+        <canvas ref={canvasRef} className="s3d-canvas" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
           onPointerCancel={() => (down.current = null)} onContextMenu={(e) => e.preventDefault()} />
         {view !== "walk" && tool !== "place" && !driving && <p className="s3d-hint">{tx("h_" + tool)}</p>}
         {view !== "walk" && (tool === "door" || tool === "window") && (
