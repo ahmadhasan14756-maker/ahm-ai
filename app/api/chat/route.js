@@ -668,14 +668,17 @@ export async function POST(req) {
     const trivialMsg = lastText.trim().length < 5 || /^(\s*(سڵاو|بەیانی باش|سوپاس|باشە|اوکەی|تەواو|ئۆکەی|ok(ay)?|h(i|ey)+|hello|thx|thanks?|slaw|supas|basha|kra(yawa)?|tawaw|esa ch\w*)\s*[.!؟?,]*\s*)+$/i.test(lastText);
     const creativeOrCalc = /\b(بنووسە|بنوسه|هۆنراوە|شیعر|چیرۆک|نامە|گۆرانی|write|poem|story|essay|letter|email|code|کۆد|پرۆگرام|program|function|وەرگێڕە|ترجم|translate)\b/i.test(lastText) || /^[\d\s+\-*/=().,^×÷%]+\s*[=؟?]?\s*$/.test(lastText.trim());
     const maybeQuestion = /[?؟]/.test(lastText) || /(چی|چییە|چیە|کێ|کوا|کام|چەند|چۆن|کەی|بۆچی|لەکوێ|کیە|کییە|ئایا|هەیە|زانیاری|دەربارەی|باسی|ڕوونی بکەرەوە|پێم بڵێ|چ |کی |چاوا|کەنگی|بۆچ|ل کیڤە|ما |ماذا|من هو|من هي|متى|أين|كيف|لماذا|هل |كم |ما هو|ما هي|what|who|where|when|how|why|which|tell me|about|explain|is there|\bkya\b|\bkiya\b|\bchi\w*|\bchend\b|\bchand\b|\bchon\b|\bbochi\b|\bkam\b|\bkey\b|\bki\b|\bkê\b|\bkwe\b|\bzanyar\w*|\bbas\b|\bpim bl\w*)/i.test(lastText);
-    const searchQ = !build && !file && !construct && !trivialMsg && !creativeOrCalc && (isTimeSensitive(lastText) || maybeQuestion);
+    // SPEED: a question about a photo / file is answered from the photo — the web is searched only for news-type questions
+    const searchQ = !build && !file && !construct && !trivialMsg && !creativeOrCalc && (isTimeSensitive(lastText) || (maybeQuestion && !attachments.length));
+    const kurdishLang = lang === "ckb" || lang === "kmr";
     const preferred = proUser
       ? (deep ? [serverEnv("GEMINI_MODEL_PRO"), serverEnv("GEMINI_MODEL")] : [serverEnv("GEMINI_MODEL_FAST") || "gemini-3.8-flash"])
-      : searchQ
-        // Fast-changing questions lead with the fullest flash model (best at weighing several dated sources);
-        // everyday questions keep the quick light model below, so they stay fast.
+      : searchQ && isTimeSensitive(lastText)
+        // news / latest / prices: the fullest flash model (best at weighing several dated sources)
         ? [serverEnv("GEMINI_MODEL_SEARCH") || "gemini-3.8-flash", serverEnv("GEMINI_MODEL_VOICE") || "gemini-3.6-flash", serverEnv("GEMINI_MODEL_FREE") || "gemini-3.5-flash-lite"]
-        : voiceKind
+        // other web questions and every KURDISH answer: the quick full flash model — clearer, more natural Kurdish
+        // than the light one, and still fast
+        : searchQ || kurdishLang || voiceKind
           ? [serverEnv("GEMINI_MODEL_VOICE") || "gemini-3.6-flash", serverEnv("GEMINI_MODEL_FREE") || "gemini-3.5-flash-lite"]
           : [serverEnv("GEMINI_MODEL_FREE") || "gemini-3.5-flash-lite"];
     const models = [...new Set([...preferred, ...(proUser ? FALLBACK_MODELS : [...FALLBACK_MODELS].reverse())].filter(Boolean))];
@@ -706,7 +709,7 @@ export async function POST(req) {
         // DEPTH: as soon as the first search comes back, its top pages are opened and read (in parallel with the
         // other searches), so the answer rests on the full articles, not only Google's two-line snippets.
         let pagesP = Promise.resolve([]), reading = false;
-        const readFirst = (list) => { if (!reading && Array.isArray(list) && list.some((r) => r.url && !r.live)) { reading = true; pagesP = readPages(rankResults(list, 10), lastText + " " + queries.join(" "), { max: 3, timeoutMs: 1800 }).catch(() => []); } return list; };
+        const readFirst = (list) => { if (!reading && Array.isArray(list) && list.some((r) => r.url && !r.live)) { reading = true; pagesP = readPages(rankResults(list, 10), lastText + " " + queries.join(" "), { max: 2, timeoutMs: 1300 }).catch(() => []); } return list; };
         const rawP = webSearch(rawQuery, { max: 4, timeoutMs: 3000, fresh }).then(readFirst).catch(() => []);
         // SPEED: jsonCall has no overall time limit of its own — when keys are busy it walks every model/key and can
         // even fall back to other services for up to a minute. So the rewrite gets a HARD 2.5 s cap: if it isn't
@@ -715,20 +718,20 @@ export async function POST(req) {
         const q = await capped(jsonCall(
           "You turn a user's message into the best short English web-search queries to find the most CURRENT, accurate answer. Keep names/brands and add the current year for 'latest/last/this year/now/who won' topics. Kurdish hints: کۆتا/کۆتایی/دوایین/kota = last/latest, برد/بردی/brd = won, خەڵات = award, باڵندۆر/باڵۆن دۆر/balndor = Ballon d'Or, جام = cup, ئەنجام = result, یاری = match, هەڵبژاردن = election, نرخ = price. For a sports club's match/result, assume FOOTBALL (soccer) and say so in the query (e.g. 'Real Madrid CF football last match result'), unless the user clearly names another sport. If the message asks about SEVERAL different things, give ONE query per thing (up to 10); otherwise give one query.",
           [{ text: `Message (often Kurdish Sorani or Badini, or Arabic): "${lastText}"\nToday's year: ${yr}.\nReply ONLY as JSON: {"queries": ["<english query>", ...]} (1 to 10 queries, each 4-9 words)` }],
-          { maxTokens: 200, think: "minimal", timeoutMs: 1600, deadline: Date.now() + 1600, light: true },
-        ), 1600, null);
+          { maxTokens: 200, think: "minimal", timeoutMs: 1100, deadline: Date.now() + 1100, light: true },
+        ), 1100, null);
         const got = Array.isArray(q?.queries) ? q.queries.filter((x) => typeof x === "string" && x.trim().length > 2).map((x) => x.trim().slice(0, 200)) : [];
         if (got.length) queries = got.slice(0, 10);
         // search every rewritten query in parallel (the raw search is already in flight), then merge, de-duplicate
         // and rank: live Google boxes first, then newest-dated first — so the answer is built on the latest facts.
         // The whole search step is capped too, so a slow search site can never hold the answer up.
         // SPEED: each search gets only the time left (the whole step stays under ~3.6 s); whatever came back is used.
-        const left = Math.max(900, 3600 - (Date.now() - t0));
+        const left = Math.max(700, 2400 - (Date.now() - t0)); // SPEED: the whole search step ≈ 2.5 s at most
         const lists = needWeb ? await Promise.all([
           ...queries.map((qq) => capped(webSearch(qq, { max: 4, timeoutMs: 2500, fresh }).then(readFirst), left, [])),
           capped(rawP, left, []),
         ]) : [];
-        const pages = await capped(pagesP, Math.max(250, 4400 - (Date.now() - t0)), []);
+        const pages = await capped(pagesP, Math.max(150, 2700 - (Date.now() - t0)), []);
         const results = rankResults([...lists.flat(), ...pages], queries.length > 2 ? 18 : 12);
         searchBlockText = results.length ? searchBlock(results, today) : "";
         const query = needWeb ? [...queries, rawQuery].join(" | ") : "(no web needed)";
@@ -1117,12 +1120,45 @@ VOICE CONVERSATION MODE (most important rules)
               ar: "⚠️ عذراً، استغرق إنشاء الملف وقتاً أطول من المتوقع. حاول مرة أخرى أو اجعل طلبك أقصر.",
               en: "⚠️ Sorry, making the file took longer than expected. Please try again, or make your request shorter." }[lang];
             full += msg; send(msg);
-          } else for await (const raw of answer(crowded && models.length > 1 && Math.random() < 0.5 ? [models[1], models[0], ...models.slice(2)] : models, contents, baseConfig, useSearch, imgN && !body.imgRetry ? "\u0000ERR:imgsafe" : REFUSAL[lang], crowded ? Math.max(startLevel, 2) : startLevel)) { // crowded: think less, answer sooner
+          } else {
+          // KURDISH, CLEAR AND FAST: every finished part of the answer (a few paragraphs) goes to the Kurdish editor
+          // WHILE the rest is still being written, so the corrected text is ready a moment after the last word
+          const proofOn = kurdishLang && kind === "chat" && !crowded && serverEnv("PROOFREAD") !== "0";
+          const segs = []; let cut = 0;
+          const proofSeg = async (seg) => {
+            if (seg.trim().length < 60 || /\u0000|\]\(http/.test(seg) || (seg.match(/[=×÷]|[₀-₉]/g) || []).length > 8) return seg;
+            const blocks = [];
+            const textOnly = seg.replace(/```[\s\S]*?```/g, (b) => `⟦${blocks.push(b) - 1}⟧`);
+            const ed = await proofreadKurdish(textOnly, lang);
+            if (!ed || !blocks.every((_, i) => ed.split(`⟦${i}⟧`).length === 2)) return seg;
+            const lead = seg.match(/^\s*/)[0], tail = seg.match(/\s*$/)[0]; // keep the paragraph breaks between parts
+            return lead + ed.replace(/⟦(\d+)⟧/g, (_, i) => blocks[+i]).trim() + tail;
+          };
+          const takeSeg = (final) => {
+            if (!proofOn) return;
+            let end = full.length;
+            if (!final) {
+              if (full.length - cut < 900) return;
+              end = full.lastIndexOf("\n\n");
+              if (end < cut + 500 || (full.slice(0, end).match(/```/g) || []).length % 2) return; // not inside a code block
+            }
+            const seg = full.slice(cut, end); cut = end;
+            if (seg) segs.push({ seg, p: proofSeg(seg).catch(() => seg) });
+          };
+          for await (const raw of answer(crowded && models.length > 1 && Math.random() < 0.5 ? [models[1], models[0], ...models.slice(2)] : models, contents, baseConfig, useSearch, imgN && !body.imgRetry ? "\u0000ERR:imgsafe" : REFUSAL[lang], crowded ? Math.max(startLevel, 2) : startLevel)) { // crowded: think less, answer sooner
             if (!raw.includes("\u0000ERR:")) countUsage(); // only count questions that got an answer
             const piece = lang === "ckb" || lang === "kmr" ? tidyKurdish(raw) : raw;
             full += piece;
             send(piece);
+            takeSeg(false);
             saveSoFar(); // what is written is kept now and then (the app shows it on return)
+          }
+          if (proofOn && full && !/\u0000/.test(full) && full.length < 12000) {
+            takeSeg(true);
+            const timeout = new Promise((r) => setTimeout(() => r(null), 6000));
+            const done = await Promise.race([Promise.all(segs.map((x) => x.p)), timeout]);
+            if (done) { const fixed = done.join(""); if (fixed !== full && fixed.length > full.length * 0.8) { full = fixed; send("\u0000RESET\n" + full); } }
+          }
           }
           // Kurdish answers get a quick proofreading pass (the AI's Kurdish grammar is sometimes a little off):
           // the answer is already on screen, and a few seconds later the corrected text replaces it.
@@ -1137,7 +1173,7 @@ VOICE CONVERSATION MODE (most important rules)
           }
           // skip proofreading a maths-heavy answer: the editor could change numbers or break the working
           const mathy = (full.match(/[=×÷]|[₀-₉]/g) || []).length > 8;
-          if ((lang === "ckb" || lang === "kmr") && kind === "chat" && !crowded && !mathy && full.length > 60 && full.length < 8000 && !/\u0000|\]\(http/.test(full) && serverEnv("PROOFREAD") !== "0") {
+          if (false && (lang === "ckb" || lang === "kmr") && kind === "chat" && !crowded && !mathy && full.length > 60 && full.length < 8000 && !/\u0000|\]\(http/.test(full) && serverEnv("PROOFREAD") !== "0") {
             // code / cards (``` blocks) are kept aside untouched; only the Kurdish text around them is checked
             const blocks = [];
             const textOnly = full.replace(/```[\s\S]*?```/g, (b) => `⟦${blocks.push(b) - 1}⟧`);
