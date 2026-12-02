@@ -3,6 +3,7 @@
 // designs every slide → preview, edit, ask for changes → download an editable PowerPoint and a PDF.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { THEMES, brandTheme, layoutSlide, renderSlide, exportPptx, exportPdf, readSource, splitBook, pdfPageImages } from "../lib/deck";
+import { readPagesOf, pageImagesFor, pagesToDeck, blocksToText, textToBlocks } from "../lib/pageDeck";
 
 const SCAN_PAGES = 6; // pages of a scanned book per part
 // how a book is split: text parts (smaller when the words must stay as they are) or page pictures
@@ -13,6 +14,14 @@ function bookPlan(src, exact) {
 }
 
 const TX = {
+  modePages: { ckb: "📄 لاپەڕە بە لاپەڕە، وەک خۆی", kmr: "📄 لاپەڕ ب لاپەڕ، وەک خۆ", ar: "📄 صفحة بصفحة، كما هو", en: "📄 Page by page, as it is" },
+  modeAI: { ckb: "✨ AI دیزاینی نوێی بۆ بکات", kmr: "✨ AI دیزاینەکا نوو بۆ بکەت", ar: "✨ يعيد AI تصميمه", en: "✨ AI redesigns it" },
+  pagesHint: { ckb: "هەر لاپەڕەیەکی فایلەکە دەبێتە یەک سلاید. هەموو وشەکان وەک خۆیان و بە ڕیزی خۆیان دەمێننەوە: سەردێڕ، پەرەگراف، لیست و خشتە. هیچ وشەیەک نافەوتێت و پێویست ناکات دەستکاری بکەیت.", kmr: "هەر لاپەڕەکا فایلێ دبیتە ئێک سلاید. هەمی پەیڤ وەک خۆ و ب ڕیزا خۆ دمینن: سەرنڤیس، پەرەگراف، لیست و خشتە. چ پەیڤ نابزرن.", ar: "كل صفحة من الملف تصبح شريحة واحدة. تبقى كل الكلمات كما هي وبترتيبها: العناوين والفقرات والقوائم والجداول. لا تضيع أي كلمة.", en: "Every page of the file becomes one slide. Every word stays as it is, in its order: headings, paragraphs, lists and tables. Nothing is lost and nothing needs fixing." },
+  s_pages: { ckb: "لاپەڕەکان دەخوێنرێنەوە…", kmr: "لاپەڕ دهێنە خواندن…", ar: "جارٍ قراءة الصفحات…", en: "Reading the pages…" },
+  s_pagesP: { ckb: "لاپەڕەکان دەخوێنرێنەوە: {i} لە {n}…", kmr: "لاپەڕ دهێنە خواندن: {i} ژ {n}…", ar: "قراءة الصفحات: {i} من {n}…", en: "Reading pages: {i} of {n}…" },
+  s_ocr: { ckb: "وشەکانی وێنەی لاپەڕەکان دەخوێنرێنەوە: {i} لە {n}…", kmr: "پەیڤێن وێنەیێن لاپەڕان دهێنە خواندن: {i} ژ {n}…", ar: "قراءة كلمات صور الصفحات: {i} من {n}…", en: "Reading the words in page pictures: {i} of {n}…" },
+  ocrFail: { ckb: "{n} لاپەڕە نەخوێنرانەوە، بۆیە وێنەی لاپەڕەکە خۆی دانرا.", kmr: "{n} لاپەڕ نەهاتنە خواندن، لەوما وێنەیێ لاپەڕێ ب خۆ هاتە دانان.", ar: "تعذّرت قراءة {n} صفحة، فوُضعت صورة الصفحة نفسها.", en: "{n} page(s) couldn't be read, so the page picture itself was used." },
+  fPage: { ckb: "دەقی لاپەڕەکە (# سەردێڕ، ## سەردێڕی بچووک، • لیست، | خشتە |)", kmr: "دەقێ لاپەڕێ (# سەرنڤیس، ## سەرنڤیسا بچووک، • لیست، | خشتە |)", ar: "نص الصفحة (# عنوان، ## عنوان فرعي، • قائمة، | جدول |)", en: "Page text (# heading, ## sub-heading, • list, | table |)" },
   title: { ckb: "دیزاینەری پێشکەشکردن", kmr: "دیزاینەرێ پێشکێشکرنێ", ar: "مصمم العروض التقديمية", en: "Presentation designer" },
   sub: { ckb: "بابەتێک بنووسە یان فایلی PowerPoint، PDF یان Word بار بکە. AHM AI ناوەڕۆکەکە دەخوێنێتەوە، هەڵەکان چاک دەکات، و هەموو سلایدەکان بە دیزاینێکی پڕۆفیشناڵ دروست دەکات.", kmr: "بابەتەکێ بنڤیسە یان فایلەکا PowerPoint، PDF یان Word بار بکە. AHM AI دێ ناڤەڕۆکێ خوینیت، خەلەتیان چاک کەت، و هەمی سلایدان ب دیزاینەکا پرۆفیشنال دروست کەت.", ar: "اكتب موضوعاً أو ارفع ملف PowerPoint أو PDF أو Word. يقرأ AHM AI المحتوى ويصحح الأخطاء ويصمم كل الشرائح بأسلوب احترافي.", en: "Type a topic or upload a PowerPoint, PDF or Word file. AHM AI reads it, fixes mistakes and designs every slide professionally." },
   back: { ckb: "گەڕانەوە", kmr: "زڤڕین", ar: "رجوع", en: "Back" },
@@ -115,6 +124,8 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
   const fileRef = useRef(null);
   const [tab, setTab] = useState(initialFile ? "file" : "topic");
   const [exact, setExact] = useState(false);
+  const [pageMode, setPageMode] = useState(true); // a file: every page → one slide, word for word
+  const filesRef = useRef([]);
   const [reading, setReading] = useState(false);
   const [prog, setProg] = useState(null); // { i, n } progress for reading / book parts / saving
   const [topic, setTopic] = useState("");
@@ -178,13 +189,14 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
   useEffect(() => { if (deck && sel >= deck.slides.length) setSel(0); }, [deck]);
   useEffect(() => {
     const s = deck?.slides[sel];
-    setForm(s ? { title: s.title || "", sub: s.subtitle || s.text || s.quote || "", bullets: (s.layout === "agenda" ? s.items || [] : s.bullets || []).join("\n"), notes: s.notes || "" } : null);
+    setForm(s ? { title: s.title || "", sub: s.subtitle || s.text || s.quote || "", bullets: (s.layout === "agenda" ? s.items || [] : s.bullets || []).join("\n"), notes: s.notes || "", page: s.layout === "page" ? blocksToText(s.blocks) : "" } : null);
   }, [deck, sel]);
 
   async function takeFiles(list) {
     const [f, ...more] = list;
     if (!f) return;
     setError(""); setReading(true); setProg(null);
+    filesRef.current = list;
     try { const s = await readSource(f, more, (i, n) => setProg({ i, n })); setSrc(s); if (s.count) setKeep(false); } catch (er) { setError(errText(er.message)); }
     setReading(false); setProg(null);
   }
@@ -261,11 +273,60 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
     setBusy(""); setProg(null);
   }
 
+  // page by page: read every page here (text PDFs, Word, PowerPoint and text need no AI at all); only pictures of
+  // pages (scans, photos) are read on the server, word for word, a few pages at a time
+  async function makePages() {
+    setBusy("s_pages"); setProg(null);
+    try {
+      const pg = await readPagesOf(filesRef.current, (i, n) => setProg({ i, n }));
+      const need = pg.pages.map((p, i) => (p.blocks ? -1 : i)).filter((i) => i >= 0);
+      let failed = 0;
+      if (need.length) {
+        const t = await api({ action: "pages" });
+        if (t.left != null) setQuota((q) => ({ ...q, left: t.left }));
+        const groups = [];
+        for (let i = 0; i < need.length; i += 2) groups.push(need.slice(i, i + 2));
+        setBusy("s_ocr"); setProg({ i: 0, n: need.length });
+        let done = 0, next = 0, fatal = null;
+        const one = async (g) => {
+          const imgs = await pageImagesFor(pg, g);
+          for (let k = 0; k < 3; k++) {
+            try {
+              const j = await api({ action: "ocr", ticket: t.ticket, images: imgs });
+              g.forEach((pi, x) => { pg.pages[pi] = j.pages[x]?.blocks?.length ? { blocks: j.pages[x].blocks } : { img: "data:image/jpeg;base64," + imgs[x] }; });
+              return;
+            } catch (e) {
+              if (["ticket", "limit", "unauthorized"].includes(e.message)) { fatal = e; return; }
+              await new Promise((r) => setTimeout(r, 2000 * (k + 1)));
+            }
+          }
+          failed += g.length; // could not be read: the page picture itself goes on the slide
+          g.forEach((pi, x) => { pg.pages[pi] = { img: "data:image/jpeg;base64," + imgs[x] }; });
+        };
+        await Promise.all([0, 1, 2].map(async () => {
+          while (next < groups.length && !fatal) { const g = groups[next++]; await one(g); done += g.length; setProg({ i: done, n: need.length }); }
+        }));
+        if (fatal) throw fatal;
+      }
+      const d = pagesToDeck(pg);
+      if (!d.slides.length) throw new Error("empty");
+      setBusy("s_draw");
+      setPics({}); setSel(0); setDeck(d);
+      if (failed) setError(tx("ocrFail").replace("{n}", failed));
+    } catch (e) {
+      setError(errText(e.message));
+      if (e.message === "limit") setQuota((q) => ({ ...q, left: 0 }));
+    }
+    setBusy(""); setProg(null);
+  }
+  const pageOk = !!src && !/\.(xlsx|csv|tsv|json|html?)$/i.test(filesRef.current[0]?.name || "");
+
   async function make() {
     if (busy) return;
     setError("");
     const useFile = tab === "file" && src;
     if (!useFile && !topic.trim()) { setError(tx("e_empty")); return; }
+    if (useFile && pageMode && pageOk) return makePages();
     if (useFile && src.book) return makeBook();
     setBusy("s_read");
     try {
@@ -308,6 +369,7 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
     setDeck((d) => {
       const slides = d.slides.map((s, i) => {
         if (i !== sel) return s;
+        if (s.layout === "page") return s.img && !form.page.trim() ? s : { ...s, blocks: textToBlocks(form.page), img: form.page.trim() ? undefined : s.img, notes: form.notes };
         const n = { ...s, title: form.title, notes: form.notes };
         if (s.layout === "quote") n.quote = form.sub; else if ("subtitle" in s && ["title", "section", "closing"].includes(s.layout)) n.subtitle = form.sub; else n.text = form.sub;
         const lines = form.bullets.split("\n").map((b) => b.trim()).filter(Boolean);
@@ -360,12 +422,20 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
                   <b>{reading ? <><span className="mini-spin" /> {prog ? tx("readingP").replace("{i}", prog.i).replace("{n}", prog.n) : tx("reading")}</> : src ? (src.images ? "📷 " : "📄 ") + src.name : tx("pick")}</b>
                   <small>{src?.book ? (src.pages ? tx("bookFound").replace("{p}", src.pages) : tx("bookFoundT")).replace("{n}", bookPlan(src, exact).n) : src?.count ? tx("slidesFound").replace("{n}", src.count) : src?.images ? tx("picsFound").replace("{n}", src.images.length) : src ? tx("textFound") : tx("pickHint")}</small>
                 </button>
-                {src && <label className="house-check"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /><span><b>{tx("exact")}</b></span></label>}
-                {src?.count > 0 && (
+                {pageOk && (
+                  <div className="seg sl-mode" role="tablist">
+                    <button role="tab" aria-selected={pageMode} className={pageMode ? "on" : ""} onClick={() => setPageMode(true)}>{tx("modePages")}</button>
+                    <button role="tab" aria-selected={!pageMode} className={!pageMode ? "on" : ""} onClick={() => setPageMode(false)}>{tx("modeAI")}</button>
+                  </div>
+                )}
+                {pageOk && pageMode && <p className="muted sl-mode-hint">{tx("pagesHint")}</p>}
+                {src && !(pageOk && pageMode) && <label className="house-check"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /><span><b>{tx("exact")}</b></span></label>}
+                {src?.count > 0 && !(pageOk && pageMode) && (
                   <label className="house-check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /><span><b>{tx("keep")}</b></span></label>
                 )}
               </>
             )}
+            {!(tab === "file" && pageOk && pageMode) && <>
             <label className="house-label">{tab === "topic" ? tx("tabTopic").replace(/^\S+\s/, "") : tx("wishPh")}
               <textarea value={topic} onChange={(e) => setTopic(e.target.value.slice(0, 3000))} placeholder={tab === "topic" ? tx("topicPh") : tx("wishPh")} rows={tab === "topic" ? 3 : 2} />
             </label>
@@ -379,14 +449,15 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
                 <input type="number" min="3" max={src?.book && tab === "file" ? 300 : 25} placeholder={tx("auto")} value={count} disabled={keep} onChange={(e) => setCount(e.target.value)} />
               </label>
             </div>
+            </>}
             <StylePicker style={style} setStyle={setStyle} lang={lang} tx={tx} />
             <BrandPicker brand={brand} setBrand={saveBrand} theme={THEMES[style] || THEMES.corporate} tx={tx} onError={(c) => setError(errText(c))} />
-            {quota?.images && (
+            {quota?.images && !(tab === "file" && pageOk && pageMode) && (
               <label className="house-check"><input type="checkbox" checked={withPics} onChange={(e) => setWithPics(e.target.checked)} /><span><b>{tx("images")}</b></span></label>
             )}
             {out ? <button className="gold-btn" onClick={onUpgrade}>{tx("getPro")}</button> : (
               <button className="gold-btn" disabled={!!busy} onClick={make}>
-                {busy ? <><span className="mini-spin" /> {busy === "s_book" && prog ? tx("s_book").replace("{i}", prog.i).replace("{n}", prog.n) : tx(busy)}</> : tx("make")}
+                {busy ? <><span className="mini-spin" /> {(busy === "s_book" || busy === "s_ocr") && prog ? tx(busy).replace("{i}", prog.i).replace("{n}", prog.n) : busy === "s_pages" && prog ? tx("s_pagesP").replace("{i}", prog.i).replace("{n}", prog.n) : tx(busy)}</> : tx("make")}
               </button>
             )}
           </div>
@@ -417,17 +488,21 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
               ))}
             </div>
 
-            <div className="house-card">
+            {!deck.pages && <div className="house-card">
               <h3>{tx("ask")}</h3>
               <textarea className="sl-ask" value={ask} onChange={(e) => setAsk(e.target.value.slice(0, 1200))} placeholder={tx("askPh")} rows={2} />
               <button className="gold-btn" disabled={!ask.trim() || !!busy} onClick={revise}>{busy === "asking" ? <><span className="mini-spin" /> {tx("asking")}</> : tx("askBtn")}</button>
-            </div>
+            </div>}
 
             {form && (
               <details className="house-card sl-edit">
                 <summary><h3>{tx("edit")} ({sel + 1})</h3></summary>
+                {deck.slides[sel]?.layout === "page" ? (
+                  <label className="house-label">{tx("fPage")}<textarea rows={14} dir="auto" value={form.page} onChange={(e) => setForm({ ...form, page: e.target.value })} /></label>
+                ) : <>
                 <label className="house-label">{tx("fTitle")}<textarea rows={1} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
                 <label className="house-label">{tx("fSub")}<textarea rows={2} value={form.sub} onChange={(e) => setForm({ ...form, sub: e.target.value })} /></label>
+                </>}
                 {["bullets", "image", "chart", "agenda"].includes(deck.slides[sel]?.layout) && (
                   <label className="house-label">{deck.slides[sel]?.layout === "agenda" ? tx("fItems") : tx("fBullets")}<textarea rows={5} value={form.bullets} onChange={(e) => setForm({ ...form, bullets: e.target.value })} /></label>
                 )}

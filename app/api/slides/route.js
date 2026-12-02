@@ -17,6 +17,24 @@ import { createHmac } from "crypto";
 const sign = (s) => createHmac("sha256", serverEnv("SUPABASE_SERVICE_ROLE_KEY") || "ahm-slides").update(s).digest("base64url").slice(0, 32);
 const ticketFor = (uid, n, exp) => `${exp}.${sign(`book|${uid}|${n}|${exp}`)}`;
 const ticketOk = (t, uid, n) => { const [exp] = String(t || "").split("."); return +exp > Date.now() && t === ticketFor(uid, n, exp); };
+// "page by page" decks: one presentation is spent, then the scanned pages / photos are read with this ticket
+const pagesTicket = (uid, exp) => `${exp}.${sign(`pages|${uid}|${exp}`)}`;
+const pagesOk = (t, uid) => { const [exp] = String(t || "").split("."); return +exp > Date.now() && t === pagesTicket(uid, exp); };
+const OCR_RULES = `You copy pages of a document into text, word for word. You are not an editor.
+- For EACH attached page picture, in the same order, write out EVERY word on it exactly as written: the same language and script, the same spelling (even mistakes), the same numbers, the same order. Never translate, correct, shorten, summarise, explain or add anything. Do not skip any line.
+- Leave out only page numbers and repeated page headers/footers.
+- Kurdish and Arabic stay in Arabic script exactly as on the page (Kurdish letters ڕ ڵ ێ ۆ ە ڤ گ چ پ ژ as written).
+- Keep the page's shape with blocks, in reading order:
+  {"t":"h1","text":"…"} the page's main title; {"t":"h2","text":"…"} a sub-heading;
+  {"t":"p","text":"…"} one paragraph (join its lines with spaces);
+  {"t":"li","text":"…"} one item of a list (keep its number or letter at the start if it has one; leave out bullet symbols);
+  {"t":"table","rows":[["cell","cell"],…]} a table, first row = its header row.
+- A page with no text: "blocks": [].
+Return JSON only: {"pages":[{"blocks":[…]}, …]} with exactly one item per attached picture.`;
+const cleanBlocks = (bl) => (Array.isArray(bl) ? bl : []).slice(0, 400).map((b) => {
+  if (b?.t === "table") return { t: "table", rows: (Array.isArray(b.rows) ? b.rows : []).slice(0, 80).map((r) => (Array.isArray(r) ? r : []).slice(0, 12).map((c) => String(c ?? "").slice(0, 600))) };
+  return { t: ["h1", "h2", "h3", "p", "li"].includes(b?.t) ? b.t : "p", text: String(b?.text ?? "").slice(0, 8000) };
+}).filter((b) => (b.t === "table" ? b.rows.length : b.text.trim()));
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +76,27 @@ export async function POST(req) {
       if (left.left !== null && left.left <= 0) return err("limit", 402, left);
       await LIMIT.spend(user.id, usage);
       return Response.json({ ticket: ticketFor(user.id, n, Date.now() + 40 * 60000), left: left.left === null ? null : left.left - 1 });
+    }
+
+    if (body.action === "pages") { // start a page-by-page deck that has pages to read from pictures
+      if (!(await allow("sl-make:" + user.id, 4, 60000))) return tooMany();
+      const left = await LIMIT.left(user.id, usage);
+      if (left.left !== null && left.left <= 0) return err("limit", 402, left);
+      await LIMIT.spend(user.id, usage);
+      return Response.json({ ticket: pagesTicket(user.id, Date.now() + 60 * 60000), left: left.left === null ? null : left.left - 1 });
+    }
+
+    if (body.action === "ocr") { // 1-3 page pictures → every word on them, in the page's shape
+      if (!pagesOk(body.ticket, user.id)) return err("ticket", 403);
+      if (!(await allow("sl-ocr:" + user.id, 80, 60000))) return tooMany();
+      const images = Array.isArray(body.images) ? body.images.filter((x) => typeof x === "string" && x.length < 2_000_000 && B64.test(x)).slice(0, 3) : [];
+      if (!images.length || images.reduce((a, x) => a + x.length, 0) > 4_300_000) return err("too_big");
+      const parts = images.map((im) => ({ inlineData: { mimeType: "image/jpeg", data: im } }));
+      parts.push({ text: `There are ${images.length} page picture(s). Copy every word of each one.` });
+      const out = await jsonCall(OCR_RULES, parts, { maxTokens: 30000, think: "minimal" });
+      const pages = (Array.isArray(out?.pages) ? out.pages : []).slice(0, images.length).map((p) => ({ blocks: cleanBlocks(p?.blocks) }));
+      if (!pages.length) return err("ai", 502);
+      return Response.json({ pages });
     }
 
     if (body.action === "make") {
