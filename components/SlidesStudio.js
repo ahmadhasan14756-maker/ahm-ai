@@ -3,7 +3,7 @@
 // designs every slide → preview, edit, ask for changes → download an editable PowerPoint and a PDF.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { THEMES, brandTheme, layoutSlide, renderSlide, exportPptx, exportPdf, readSource, splitBook, pdfPageImages } from "../lib/deck";
-import { readPagesOf, pageImagesFor, pagesToDeck, blocksToText, textToBlocks } from "../lib/pageDeck";
+import { readPagesOf, readExactPages, pageImagesFor, pagesToDeck, blocksToText, textToBlocks } from "../lib/pageDeck";
 
 const SCAN_PAGES = 6; // pages of a scanned book per part
 // how a book is split: text parts (smaller when the words must stay as they are) or page pictures
@@ -15,8 +15,11 @@ function bookPlan(src, exact) {
 
 const TX = {
   modePages: { ckb: "📄 لاپەڕە بە لاپەڕە، وەک خۆی", kmr: "📄 لاپەڕ ب لاپەڕ، وەک خۆ", ar: "📄 صفحة بصفحة، كما هو", en: "📄 Page by page, as it is" },
+  lookExact: { ckb: "🖼️ ڕێک وەک لاپەڕەکە", kmr: "🖼️ ڕاست وەک لاپەڕێ", ar: "🖼️ مثل الصفحة تماماً", en: "🖼️ Exactly like the page" },
+  lookDesign: { ckb: "📝 دیزاینکراو (نووسین + وێنە)", kmr: "📝 دیزاینکری (نڤیسین + وێنە)", ar: "📝 بتصميم (نص + صور)", en: "📝 Designed (text + pictures)" },
+  lookExactHint: { ckb: "هەر لاپەڕەیەک خۆی، بە نووسین و وێنە و ڕێکخستنەکەیەوە، ڕێک وەک فایلەکە دەکەوێتە سەر سلایدێک. هیچ شتێک ناگۆڕێت.", kmr: "هەر لاپەڕەک ب خۆ، ب نڤیسین و وێنە و ڕێکخستنا خۆ، ڕاست وەک فایلێ دکەڤیتە سەر سلایدەکێ.", ar: "توضع كل صفحة كما هي، بنصوصها وصورها وترتيبها، على شريحة. لا يتغير شيء.", en: "Each page goes on a slide exactly as it is — its text, pictures and layout. Nothing changes." },
   modeAI: { ckb: "✨ AI دیزاینی نوێی بۆ بکات", kmr: "✨ AI دیزاینەکا نوو بۆ بکەت", ar: "✨ يعيد AI تصميمه", en: "✨ AI redesigns it" },
-  pagesHint: { ckb: "هەر لاپەڕەیەکی فایلەکە دەبێتە یەک سلاید. هەموو وشەکان وەک خۆیان و بە ڕیزی خۆیان دەمێننەوە: سەردێڕ، پەرەگراف، لیست و خشتە. هیچ وشەیەک نافەوتێت و پێویست ناکات دەستکاری بکەیت.", kmr: "هەر لاپەڕەکا فایلێ دبیتە ئێک سلاید. هەمی پەیڤ وەک خۆ و ب ڕیزا خۆ دمینن: سەرنڤیس، پەرەگراف، لیست و خشتە. چ پەیڤ نابزرن.", ar: "كل صفحة من الملف تصبح شريحة واحدة. تبقى كل الكلمات كما هي وبترتيبها: العناوين والفقرات والقوائم والجداول. لا تضيع أي كلمة.", en: "Every page of the file becomes one slide. Every word stays as it is, in its order: headings, paragraphs, lists and tables. Nothing is lost and nothing needs fixing." },
+  pagesHint: { ckb: "هەر لاپەڕەیەکی فایلەکە دەبێتە یەک سلاید. هەموو وشەکان وەک خۆیان و بە ڕیزی خۆیان دەمێننەوە: سەردێڕ، پەرەگراف، لیست، خشتە و وێنەکان. هیچ وشەیەک نافەوتێت و پێویست ناکات دەستکاری بکەیت.", kmr: "هەر لاپەڕەکا فایلێ دبیتە ئێک سلاید. هەمی پەیڤ وەک خۆ و ب ڕیزا خۆ دمینن: سەرنڤیس، پەرەگراف، لیست و خشتە. چ پەیڤ نابزرن.", ar: "كل صفحة من الملف تصبح شريحة واحدة. تبقى كل الكلمات كما هي وبترتيبها: العناوين والفقرات والقوائم والجداول. لا تضيع أي كلمة.", en: "Every page of the file becomes one slide. Every word stays as it is, in its order: headings, paragraphs, lists and tables. Nothing is lost and nothing needs fixing." },
   s_pages: { ckb: "لاپەڕەکان دەخوێنرێنەوە…", kmr: "لاپەڕ دهێنە خواندن…", ar: "جارٍ قراءة الصفحات…", en: "Reading the pages…" },
   s_pagesP: { ckb: "لاپەڕەکان دەخوێنرێنەوە: {i} لە {n}…", kmr: "لاپەڕ دهێنە خواندن: {i} ژ {n}…", ar: "قراءة الصفحات: {i} من {n}…", en: "Reading pages: {i} of {n}…" },
   s_ocr: { ckb: "وشەکانی وێنەی لاپەڕەکان دەخوێنرێنەوە: {i} لە {n}…", kmr: "پەیڤێن وێنەیێن لاپەڕان دهێنە خواندن: {i} ژ {n}…", ar: "قراءة كلمات صور الصفحات: {i} من {n}…", en: "Reading the words in page pictures: {i} of {n}…" },
@@ -125,6 +128,7 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
   const [tab, setTab] = useState(initialFile ? "file" : "topic");
   const [exact, setExact] = useState(false);
   const [pageMode, setPageMode] = useState(true); // a file: every page → one slide, word for word
+  const [look, setLook] = useState("exact"); // PDF / photos: "exact" = the page itself, "design" = re-laid text + pictures
   const filesRef = useRef([]);
   const [reading, setReading] = useState(false);
   const [prog, setProg] = useState(null); // { i, n } progress for reading / book parts / saving
@@ -162,7 +166,7 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
   useEffect(() => { api().then(setQuota).catch(() => {}); }, []);
   // bring back the last presentation (text only; pictures are not kept)
   useEffect(() => { try { const d = JSON.parse(localStorage.getItem(STORE) || "null"); if (d?.deck?.slides?.length) { setDeck(d.deck); setStyle(d.style || "noir"); } } catch {} }, []);
-  useEffect(() => { try { if (deck) localStorage.setItem(STORE, JSON.stringify({ deck, style })); } catch {} }, [deck, style]);
+  useEffect(() => { try { if (deck) localStorage.setItem(STORE, JSON.stringify({ deck, style })); } catch { try { localStorage.removeItem(STORE); } catch {} } }, [deck, style]);
   useEffect(() => { try { const b = JSON.parse(localStorage.getItem(BRAND) || "null"); if (b) setBrand({ logo: b.logo || "", color: b.color || "" }); } catch {} }, []);
   const saveBrand = (b) => { setBrand(b); try { localStorage.setItem(BRAND, JSON.stringify(b)); } catch {} };
 
@@ -278,6 +282,14 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
   async function makePages() {
     setBusy("s_pages"); setProg(null);
     try {
+      if (canExact && look === "exact") {
+        const ex = await readExactPages(filesRef.current, (i, n) => setProg({ i, n }));
+        const d = pagesToDeck(ex);
+        if (!d.slides.length) throw new Error("empty");
+        setBusy("s_draw"); setPics({}); setSel(0); setDeck(d);
+        setBusy(""); setProg(null);
+        return;
+      }
       const pg = await readPagesOf(filesRef.current, (i, n) => setProg({ i, n }));
       const need = pg.pages.map((p, i) => (p.blocks ? -1 : i)).filter((i) => i >= 0);
       let failed = 0;
@@ -320,6 +332,7 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
     setBusy(""); setProg(null);
   }
   const pageOk = !!src && !/\.(xlsx|csv|tsv|json|html?)$/i.test(filesRef.current[0]?.name || "");
+  const canExact = pageOk && (/\.pdf$/i.test(filesRef.current[0]?.name || "") || filesRef.current.every((x) => x.type?.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(x.name)));
 
   async function make() {
     if (busy) return;
@@ -369,7 +382,7 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
     setDeck((d) => {
       const slides = d.slides.map((s, i) => {
         if (i !== sel) return s;
-        if (s.layout === "page") return s.img && !form.page.trim() ? s : { ...s, blocks: textToBlocks(form.page), img: form.page.trim() ? undefined : s.img, notes: form.notes };
+        if (s.layout === "page") return s.img && !form.page.trim() ? { ...s, notes: form.notes } : { ...s, blocks: textToBlocks(form.page, s.blocks), img: undefined, exact: false, notes: form.notes };
         const n = { ...s, title: form.title, notes: form.notes };
         if (s.layout === "quote") n.quote = form.sub; else if ("subtitle" in s && ["title", "section", "closing"].includes(s.layout)) n.subtitle = form.sub; else n.text = form.sub;
         const lines = form.bullets.split("\n").map((b) => b.trim()).filter(Boolean);
@@ -428,7 +441,13 @@ export default function SlidesStudio({ lang, getToken, onBack, onUpgrade, initia
                     <button role="tab" aria-selected={!pageMode} className={!pageMode ? "on" : ""} onClick={() => setPageMode(false)}>{tx("modeAI")}</button>
                   </div>
                 )}
-                {pageOk && pageMode && <p className="muted sl-mode-hint">{tx("pagesHint")}</p>}
+                {canExact && pageMode && (
+                  <div className="seg sl-mode" role="tablist">
+                    <button role="tab" aria-selected={look === "exact"} className={look === "exact" ? "on" : ""} onClick={() => setLook("exact")}>{tx("lookExact")}</button>
+                    <button role="tab" aria-selected={look === "design"} className={look === "design" ? "on" : ""} onClick={() => setLook("design")}>{tx("lookDesign")}</button>
+                  </div>
+                )}
+                {pageOk && pageMode && <p className="muted sl-mode-hint">{canExact && look === "exact" ? tx("lookExactHint") : tx("pagesHint")}</p>}
                 {src && !(pageOk && pageMode) && <label className="house-check"><input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} /><span><b>{tx("exact")}</b></span></label>}
                 {src?.count > 0 && !(pageOk && pageMode) && (
                   <label className="house-check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /><span><b>{tx("keep")}</b></span></label>
